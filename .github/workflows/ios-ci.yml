@@ -1,0 +1,81 @@
+name: iOS Build & Test
+
+on:
+  push:
+    branches:
+      - feat/core-framework
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build & Test (iOS Simulator)
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log Xcode & Simulator toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate BlackboxMulti.xcodeproj
+        run: xcodegen generate --spec project.yml
+
+      - name: Pick an available iOS Simulator destination
+        id: sim
+        run: |
+          SIM_UDID=$(xcrun simctl list devices available iPhone --json \
+            | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+for runtime, devs in data.get("devices", {}).items():
+    if "iOS" not in runtime:
+        continue
+    for d in devs:
+        if d.get("isAvailable"):
+            print(d["udid"])
+            sys.exit(0)
+')
+          if [ -z "$SIM_UDID" ]; then
+            echo "No available iPhone simulator found" >&2
+            exit 1
+          fi
+          echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$SIM_UDID" || true
+
+      - name: Build & run unit tests (strict concurrency)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project BlackboxMulti.xcodeproj \
+            -scheme BlackboxMulti \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            OTHER_SWIFT_FLAGS="-warnings-as-errors" \
+            | xcbeautify --renderer github-actions || \
+          xcodebuild test \
+            -project BlackboxMulti.xcodeproj \
+            -scheme BlackboxMulti \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            OTHER_SWIFT_FLAGS="-warnings-as-errors"
