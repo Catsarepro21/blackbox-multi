@@ -37,6 +37,7 @@ final class MultipeerManager: NSObject {
     private var browser: MCNearbyServiceBrowser?
     private var connectedRemotePeerID: MCPeerID?
     private var discoveredRemoteIDs: [String: String] = [:]
+    private var inviteTimeoutTask: Task<Void, Never>?
 
     private var lastTelemetrySentUptime: TimeInterval = 0
     private let telemetryMinInterval: TimeInterval = 1.0 / 15.0
@@ -97,6 +98,7 @@ final class MultipeerManager: NSObject {
     }
 
     func stop() {
+        cancelInviteTimeout()
         advertiser?.stopAdvertisingPeer()
         advertiser?.delegate = nil
         advertiser = nil
@@ -168,6 +170,24 @@ final class MultipeerManager: NSObject {
         onConnectionStateChanged?(newState, role)
     }
 
+    private func startInviteTimeout() {
+        cancelInviteTimeout()
+        inviteTimeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(16))
+            guard !Task.isCancelled, let self, self.connectionState == .connecting else { return }
+            self.inviteTimeoutTask = nil
+            self.discoveredRemoteIDs.removeAll()
+            self.browser?.stopBrowsingForPeers()
+            self.browser?.startBrowsingForPeers()
+            self.updateState(.searching, role: nil)
+        }
+    }
+
+    private func cancelInviteTimeout() {
+        inviteTimeoutTask?.cancel()
+        inviteTimeoutTask = nil
+    }
+
     private func handleFoundPeer(
         _ peerID: MCPeerID,
         remoteID: String,
@@ -186,6 +206,7 @@ final class MultipeerManager: NSObject {
         if HostElection.isLocalHost(localID: localPeerIDString, remoteID: remoteID) {
             browser.invitePeer(peerID, to: session, withContext: nil, timeout: 15)
             updateState(.connecting, role: nil)
+            startInviteTimeout()
         }
     }
 
@@ -219,6 +240,7 @@ final class MultipeerManager: NSObject {
             }
 
         case .connected:
+            cancelInviteTimeout()
             connectedRemotePeerID = peerID
             let remoteID = discoveredRemoteIDs[peerID.displayName] ?? peerID.displayName
             let role = HostElection.role(localID: localPeerIDString, remoteID: remoteID)
@@ -229,6 +251,7 @@ final class MultipeerManager: NSObject {
         case .notConnected:
             let wasTrackedPeer = connectedRemotePeerID?.displayName == peerID.displayName
             if wasTrackedPeer || session.connectedPeers.isEmpty {
+                cancelInviteTimeout()
                 connectedRemotePeerID = nil
                 lastSentActivePuzzleID = nil
                 lastSentIsSolved = false

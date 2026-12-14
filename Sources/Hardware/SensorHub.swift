@@ -335,6 +335,7 @@ final class SensorHub {
                 mode: .measurement,
                 options: [.mixWithOthers, .defaultToSpeaker]
             )
+            try audioSession.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try audioSession.setActive(true)
         } catch {
             return
@@ -392,6 +393,10 @@ final class SensorHub {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
             audioEngine = nil
+        }
+
+        if !activeCapabilities.contains(.screenAndVolume) {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
 
         micFilter.reset()

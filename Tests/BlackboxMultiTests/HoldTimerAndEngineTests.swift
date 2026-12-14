@@ -162,4 +162,26 @@ final class HoldTimerAndEngineTests: XCTestCase {
         )
         XCTAssertTrue(reloadedEngine.solvedIDs.contains("equivalent-exchange"))
     }
+
+    @MainActor
+    func testApplySyncPropagatesAndClearsPartnerHover() {
+        let suiteName = "com.blackboxmulti.tests.hover.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let engine = PuzzleEngine(
+            userDefaults: defaults,
+            supportsUWB: true,
+            startHardwareLoop: false
+        )
+
+        engine.applySync(SyncPacket(hostHoveredPuzzleID: "tether"))
+        XCTAssertEqual(engine.partnerHoveredPuzzleID, "tether")
+
+        engine.applySync(SyncPacket(hostHoveredPuzzleID: nil))
+        XCTAssertNil(engine.partnerHoveredPuzzleID)
+    }
 }

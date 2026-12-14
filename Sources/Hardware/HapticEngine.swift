@@ -7,6 +7,7 @@ final class HapticEngine {
     private var engine: CHHapticEngine?
     private var continuousPlayer: CHHapticAdvancedPatternPlayer?
     private var isContinuousPlaying = false
+    private var isEngineRunning = false
 
     init() {
         self.supportsHaptics = CHHapticEngine.capabilitiesForHardware().supportsHaptics
@@ -28,6 +29,7 @@ final class HapticEngine {
 
                 createdEngine.stoppedHandler = { [weak self] _ in
                     Task { @MainActor [weak self] in
+                        self?.isEngineRunning = false
                         self?.isContinuousPlaying = false
                         self?.continuousPlayer = nil
                     }
@@ -39,7 +41,14 @@ final class HapticEngine {
             }
         }
 
-        try? engine?.start()
+        if !isEngineRunning, let engine {
+            do {
+                try engine.start()
+                isEngineRunning = true
+            } catch {
+                isEngineRunning = false
+            }
+        }
     }
 
     func updateProgress(_ progress: Double) {
@@ -183,8 +192,16 @@ final class HapticEngine {
     // MARK: - Private Helpers
 
     private func handleEngineReset() {
+        isEngineRunning = false
         isContinuousPlaying = false
         continuousPlayer = nil
-        try? engine?.start()
+        if let engine {
+            do {
+                try engine.start()
+                isEngineRunning = true
+            } catch {
+                isEngineRunning = false
+            }
+        }
     }
 }

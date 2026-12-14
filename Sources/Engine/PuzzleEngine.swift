@@ -258,9 +258,7 @@ final class PuzzleEngine {
             persistSolvedIDs()
         }
 
-        if let hostHover = packet.hostHoveredPuzzleID {
-            partnerHoveredPuzzleID = hostHover
-        }
+        partnerHoveredPuzzleID = packet.hostHoveredPuzzleID
 
         if !wasSolved && packet.isSolved {
             hapticEngine.playSolveSnap()
@@ -327,6 +325,7 @@ final class PuzzleEngine {
     private func configureCallbacks() {
         multipeer.onConnectionStateChanged = { [weak self] state, role in
             guard let self else { return }
+            let wasConnected = (self.connectionState == .connected)
             self.connectionState = state
             if let role {
                 self.localRole = role
@@ -335,6 +334,9 @@ final class PuzzleEngine {
             }
             if state != .connected {
                 self.partnerHoveredPuzzleID = nil
+                if wasConnected {
+                    self.uwbManager.stopSession()
+                }
             }
         }
 

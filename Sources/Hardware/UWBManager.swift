@@ -14,6 +14,7 @@ final class UWBManager: NSObject {
     var onNeedsTokenExchange: (@MainActor (Data) -> Void)?
 
     private var session: NISession?
+    private var isSessionActive = false
     private var pendingRemoteTokenData: Data?
     private var distanceFilter = EMAFilter(alpha: 0.25)
     private var directionFilter = EMAVector3DFilter(alpha: 0.25)
@@ -40,6 +41,7 @@ final class UWBManager: NSObject {
             return
         }
 
+        isSessionActive = true
         if session == nil {
             let newSession = NISession()
             newSession.delegate = self
@@ -66,6 +68,7 @@ final class UWBManager: NSObject {
     }
 
     func stopSession() {
+        isSessionActive = false
         session?.invalidate()
         session?.delegate = nil
         session = nil
@@ -137,6 +140,7 @@ final class UWBManager: NSObject {
     }
 
     private func handleSessionSuspended() {
+        pendingRemoteTokenData = nil
         state = UWBState(
             distanceMeters: state.distanceMeters,
             direction: nil,
@@ -165,6 +169,8 @@ final class UWBManager: NSObject {
     }
 
     private func handleSessionInvalidated() {
+        let wasActive = isSessionActive
+        pendingRemoteTokenData = nil
         session?.delegate = nil
         session = nil
         state = UWBState(
@@ -174,6 +180,13 @@ final class UWBManager: NSObject {
             isSupported: Self.supportsPreciseDistanceMeasurement
         )
         onStateUpdated?(state)
+
+        if wasActive && Self.supportsPreciseDistanceMeasurement {
+            let recoveredSession = NISession()
+            recoveredSession.delegate = self
+            session = recoveredSession
+            publishLocalDiscoveryToken()
+        }
     }
 }
 
