@@ -261,4 +261,43 @@ final class HoldTimerAndEngineTests: XCTestCase {
         )
         XCTAssertTrue(reloaded.solvedIDs.contains("solo-contrast"))
     }
+
+    @MainActor
+    func testOnboardingAndExitHintPersistence() {
+        let suiteName = "com.blackboxmulti.tests.onboarding.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let engine = PuzzleEngine(
+            userDefaults: defaults,
+            supportsUWB: false,
+            startHardwareLoop: false
+        )
+        XCTAssertFalse(engine.isOnboarded)
+        XCTAssertFalse(engine.hasShownExitHint)
+
+        engine.completeOnboarding()
+        engine.markExitHintShown()
+        XCTAssertTrue(engine.isOnboarded)
+        XCTAssertTrue(engine.hasShownExitHint)
+        XCTAssertTrue(defaults.bool(forKey: PuzzleEngine.onboardedKey))
+        XCTAssertTrue(defaults.bool(forKey: PuzzleEngine.exitHintShownKey))
+
+        let reloaded = PuzzleEngine(
+            userDefaults: defaults,
+            supportsUWB: false,
+            startHardwareLoop: false
+        )
+        XCTAssertTrue(reloaded.isOnboarded)
+        XCTAssertTrue(reloaded.hasShownExitHint)
+
+        reloaded.resetOnboarding()
+        XCTAssertFalse(reloaded.isOnboarded)
+        XCTAssertFalse(reloaded.hasShownExitHint)
+        XCTAssertFalse(defaults.bool(forKey: PuzzleEngine.onboardedKey))
+        XCTAssertFalse(defaults.bool(forKey: PuzzleEngine.exitHintShownKey))
+    }
 }

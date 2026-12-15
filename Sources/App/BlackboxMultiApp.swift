@@ -7,7 +7,6 @@ struct BlackboxMultiApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(engine: engine)
-                .preferredColorScheme(.dark)
                 .statusBarHidden(true)
                 .persistentSystemOverlays(.hidden)
         }

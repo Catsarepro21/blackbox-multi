@@ -367,7 +367,7 @@ final class PuzzleEvaluationTests: XCTestCase {
         let puzzle = ContrastSoloPuzzle()
         XCTAssertEqual(puzzle.id, "solo-contrast")
         XCTAssertEqual(puzzle.mode, .solo)
-        XCTAssertEqual(puzzle.holdDuration, 1.2, accuracy: 1e-6)
+        XCTAssertEqual(puzzle.holdDuration, 1.0, accuracy: 1e-6)
         XCTAssertEqual(puzzle.requiredCapabilities, [.screenAndVolume])
 
         struct Case {
@@ -378,10 +378,10 @@ final class PuzzleEvaluationTests: XCTestCase {
         }
 
         let cases: [Case] = [
-            Case(name: "Exact boundaries (brightness 0.10, volume 0.90)", brightness: 0.10, volume: 0.90, expectedMet: true),
+            Case(name: "Exact boundaries (brightness 0.15, volume 0.85)", brightness: 0.15, volume: 0.85, expectedMet: true),
             Case(name: "Zero brightness and full volume", brightness: 0.0, volume: 1.0, expectedMet: true),
-            Case(name: "Brightness just above threshold (0.11)", brightness: 0.11, volume: 0.95, expectedMet: false),
-            Case(name: "Volume just below threshold (0.89)", brightness: 0.05, volume: 0.89, expectedMet: false),
+            Case(name: "Brightness just above threshold (0.16)", brightness: 0.16, volume: 0.95, expectedMet: false),
+            Case(name: "Volume just below threshold (0.84)", brightness: 0.05, volume: 0.84, expectedMet: false),
             Case(name: "Inverted bright screen and silent volume fails", brightness: 1.0, volume: 0.0, expectedMet: false)
         ]
 

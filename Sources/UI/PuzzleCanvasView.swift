@@ -4,9 +4,14 @@ struct PuzzleCanvasView: View {
     let engine: PuzzleEngine
     let puzzle: any CoopPuzzle
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var solvedTimestamp: Date?
+    @State private var exitHintStartDate: Date?
 
     var body: some View {
+        let theme = SwissTheme(colorScheme: colorScheme)
+        let accent = SwissTheme.accent(for: puzzle.id, fallback: puzzle.accentColor)
+
         TimelineView(.animation) { timeline in
             let now = timeline.date
             let time = now.timeIntervalSinceReferenceDate
@@ -19,42 +24,62 @@ struct PuzzleCanvasView: View {
             let soloTelemetry = engine.isSimulatorOverrideEnabled ? engine.simulatedAlphaTelemetry : engine.localTelemetry
             let uwb = engine.effectiveUWBState
             let role = engine.localRole
-            let bloomPhase = solveBloomPhase(now: now, isSolved: isSolved)
+            let stampPhase = solveStampPhase(now: now, isSolved: isSolved)
+            let hintPhase = exitHintPhase(now: now)
 
             Canvas { context, size in
-                let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+                let margin: CGFloat = 20
+                let frameRect = CGRect(
+                    x: margin,
+                    y: max(48, size.height * 0.065),
+                    width: max(0, size.width - margin * 2),
+                    height: max(0, size.height - max(48, size.height * 0.065) - max(32, size.height * 0.045))
+                )
+                let center = CGPoint(x: frameRect.midX, y: frameRect.midY)
+
+                // Shared Swiss drafting sheet
+                theme.drawDraftingGrid(context: &context, rect: frameRect, step: 24)
+                context.stroke(Path(frameRect), with: .color(theme.cellBorder), style: StrokeStyle(lineWidth: 1.0))
+                theme.drawRegistrationCrosshairs(context: &context, rect: frameRect, arm: 7)
+
+                // Top-left Bauhaus index square
+                context.fill(
+                    Path(CGRect(x: frameRect.minX + 10, y: frameRect.minY + 10, width: 8, height: 8)),
+                    with: .color(accent)
+                )
 
                 switch puzzle.id {
                 case "tether":
                     drawTether(
                         context: &context,
-                        size: size,
+                        theme: theme,
+                        frame: frameRect,
                         center: center,
                         time: time,
                         uwb: uwb,
                         progress: progress,
-                        closeness: closeness,
                         isSolved: isSolved,
                         isOccluded: isOccluded,
-                        accent: puzzle.accentColor
+                        accent: accent
                     )
                 case "equivalent-exchange":
                     drawEquivalentExchange(
                         context: &context,
-                        size: size,
+                        theme: theme,
+                        frame: frameRect,
                         center: center,
-                        time: time,
                         role: role,
                         alphaTelemetry: alpha,
                         betaTelemetry: beta,
                         progress: progress,
                         isSolved: isSolved,
-                        accent: puzzle.accentColor
+                        accent: accent
                     )
                 case "blind-and-loud":
                     drawBlindAndLoud(
                         context: &context,
-                        size: size,
+                        theme: theme,
+                        frame: frameRect,
                         center: center,
                         time: time,
                         role: role,
@@ -62,65 +87,77 @@ struct PuzzleCanvasView: View {
                         betaTelemetry: beta,
                         progress: progress,
                         isSolved: isSolved,
-                        accent: puzzle.accentColor
+                        accent: accent
                     )
                 case "solo-contrast":
                     drawSoloContrast(
                         context: &context,
-                        size: size,
+                        theme: theme,
+                        frame: frameRect,
                         center: center,
-                        time: time,
                         telemetry: soloTelemetry,
                         progress: progress,
                         isSolved: isSolved,
-                        accent: puzzle.accentColor
+                        accent: accent
                     )
                 case "solo-stillness":
                     drawSoloStillness(
                         context: &context,
-                        size: size,
+                        theme: theme,
+                        frame: frameRect,
                         center: center,
                         time: time,
                         telemetry: soloTelemetry,
                         progress: progress,
                         isSolved: isSolved,
-                        accent: puzzle.accentColor
+                        accent: accent
                     )
                 case "solo-polarity":
                     drawSoloPolarity(
                         context: &context,
-                        size: size,
+                        theme: theme,
+                        frame: frameRect,
                         center: center,
                         time: time,
                         telemetry: soloTelemetry,
                         progress: progress,
                         isSolved: isSolved,
-                        accent: puzzle.accentColor
+                        accent: accent
                     )
                 default:
                     drawDefaultPlugin(
                         context: &context,
-                        size: size,
+                        theme: theme,
+                        frame: frameRect,
                         center: center,
-                        time: time,
                         progress: progress,
                         closeness: closeness,
                         isSolved: isSolved,
-                        accent: puzzle.accentColor
+                        accent: accent
                     )
                 }
 
-                if let bloomPhase {
-                    drawSolveBloom(
+                // Crisp architectural solve stamp wave (flat ink/accent frame, zero glow)
+                if let stampPhase {
+                    drawSolveStamp(
                         context: &context,
-                        size: size,
-                        center: center,
-                        phase: bloomPhase,
-                        accent: puzzle.accentColor
+                        frame: frameRect,
+                        phase: stampPhase,
+                        accent: accent
+                    )
+                }
+
+                // One-time silent 2-finger long-press exit cue in bottom-right corner
+                if let hintPhase {
+                    drawTwoFingerExitCue(
+                        context: &context,
+                        theme: theme,
+                        frame: frameRect,
+                        phase: hintPhase
                     )
                 }
             }
-            .background(Color.black)
+            .background(theme.background)
             .ignoresSafeArea()
         }
         .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) {
@@ -130,138 +167,93 @@ struct PuzzleCanvasView: View {
             if engine.isSolved {
                 solvedTimestamp = Date()
             }
+            if !engine.hasShownExitHint {
+                exitHintStartDate = Date()
+                engine.markExitHintShown()
+            }
         }
         .onChange(of: engine.isSolved) { _, newValue in
             solvedTimestamp = newValue ? Date() : nil
         }
     }
 
-    // MARK: - Level 1: Tether (Cyan)
+    // MARK: - Co-Op Level 1: Tether (Cobalt)
 
     private func drawTether(
         context: inout GraphicsContext,
-        size: CGSize,
+        theme: SwissTheme,
+        frame: CGRect,
         center: CGPoint,
         time: TimeInterval,
         uwb: UWBState,
         progress: Double,
-        closeness: Double,
         isSolved: Bool,
         isOccluded: Bool,
         accent: Color
     ) {
-        let dirX = Double(uwb.direction?.x ?? 0)
-        let clampedDirX = max(-1.0, min(1.0, dirX))
+        let lockFactor = isSolved ? 1.0 : progress
+        let dirX = max(-1.0, min(1.0, Double(uwb.direction?.x ?? 0)))
         let distance = Double(uwb.distanceMeters ?? 2.4)
         let distanceError = min(1.0, abs(distance - 1.5) / 1.5)
 
-        // Micro-tremor jitter when occluded
-        let tremorX: CGFloat = isOccluded ? CGFloat(sin(time * 54.0) * 3.8 + cos(time * 31.0) * 1.9) : 0
-        let tremorY: CGFloat = isOccluded ? CGFloat(cos(time * 49.0) * 3.2) : 0
+        let tremorX: CGFloat = isOccluded ? CGFloat(sin(time * 52.0) * 3.5) : 0
+        let tremorY: CGFloat = isOccluded ? CGFloat(cos(time * 47.0) * 3.0) : 0
 
-        // Pull reticle toward the facing screen edge; converges to center as progress -> 1.0
-        let lockFactor = isSolved ? 1.0 : progress
-        let edgePull = (1.0 - lockFactor) * clampedDirX * Double(size.width * 0.34)
-        let reticleCenter = CGPoint(
-            x: center.x + CGFloat(edgePull) + tremorX,
-            y: center.y + tremorY
-        )
-
-        let baseRadius = min(size.width, size.height) * 0.21
-        let splitOffset = CGFloat((1.0 - lockFactor) * (10.0 + distanceError * 36.0))
-
-        // Ambient glow behind locked or progressing reticle
-        let glowStrength = max(closeness * 0.25, lockFactor * 0.55)
-        if glowStrength > 0.02 {
-            let glowRadius = baseRadius * CGFloat(1.9 + lockFactor * 0.5)
-            let glowRect = CGRect(
-                x: reticleCenter.x - glowRadius,
-                y: reticleCenter.y - glowRadius,
-                width: glowRadius * 2,
-                height: glowRadius * 2
-            )
-            let gradient = Gradient(stops: [
-                .init(color: accent.opacity(glowStrength), location: 0.0),
-                .init(color: accent.opacity(glowStrength * 0.22), location: 0.55),
-                .init(color: accent.opacity(0.0), location: 1.0)
-            ])
-            context.fill(
-                Path(ellipseIn: glowRect),
-                with: .radialGradient(gradient, center: reticleCenter, startRadius: 0, endRadius: glowRadius)
-            )
+        // Horizontal drafting ruler & center calibration notch
+        var ruler = Path()
+        ruler.move(to: CGPoint(x: frame.minX + 16, y: center.y))
+        ruler.addLine(to: CGPoint(x: frame.maxX - 16, y: center.y))
+        for step in -4...4 {
+            let x = center.x + CGFloat(step) * (frame.width * 0.10)
+            let tickH: CGFloat = step == 0 ? 14 : 6
+            ruler.move(to: CGPoint(x: x, y: center.y - tickH))
+            ruler.addLine(to: CGPoint(x: x, y: center.y + tickH))
         }
+        context.stroke(ruler, with: .color(theme.mutedInk), style: StrokeStyle(lineWidth: 1.0))
 
-        // Left & right converging reticle halves
+        // Split reticle halves pulled along horizontal axis by direction.x
+        let edgePull = (1.0 - lockFactor) * dirX * Double(frame.width * 0.30)
+        let reticleCenter = CGPoint(x: center.x + CGFloat(edgePull) + tremorX, y: center.y + tremorY)
+        let radius = min(frame.width, frame.height) * 0.20
+        let splitOffset = CGFloat((1.0 - lockFactor) * (10.0 + distanceError * 34.0))
+
         let leftCenter = CGPoint(x: reticleCenter.x - splitOffset, y: reticleCenter.y)
         let rightCenter = CGPoint(x: reticleCenter.x + splitOffset, y: reticleCenter.y)
 
-        let gapRadians = (1.0 - lockFactor) * 0.32
         var leftArc = Path()
-        leftArc.addArc(
-            center: leftCenter,
-            radius: baseRadius,
-            startAngle: .radians(.pi * 0.5 + gapRadians),
-            endAngle: .radians(.pi * 1.5 - gapRadians),
-            clockwise: false
-        )
-
+        leftArc.addArc(center: leftCenter, radius: radius, startAngle: .radians(.pi * 0.5), endAngle: .radians(.pi * 1.5), clockwise: false)
         var rightArc = Path()
-        rightArc.addArc(
-            center: rightCenter,
-            radius: baseRadius,
-            startAngle: .radians(-.pi * 0.5 + gapRadians),
-            endAngle: .radians(.pi * 0.5 - gapRadians),
-            clockwise: false
-        )
+        rightArc.addArc(center: rightCenter, radius: radius, startAngle: .radians(-.pi * 0.5), endAngle: .radians(.pi * 0.5), clockwise: false)
 
-        let strokeWidth = CGFloat(3.0 + lockFactor * 4.5)
-        let strokeColor = accent.opacity(isOccluded ? 0.55 : (0.75 + lockFactor * 0.25))
-        let style = StrokeStyle(lineWidth: strokeWidth, lineCap: .round)
+        let strokeColor = isOccluded ? theme.mutedInk : (lockFactor > 0.05 ? accent : theme.ink)
+        context.stroke(leftArc, with: .color(strokeColor), style: StrokeStyle(lineWidth: 2.0, lineCap: .butt))
+        context.stroke(rightArc, with: .color(strokeColor), style: StrokeStyle(lineWidth: 2.0, lineCap: .butt))
 
-        context.stroke(leftArc, with: .color(strokeColor), style: style)
-        context.stroke(rightArc, with: .color(strokeColor), style: style)
-
-        // Converging inner crosshair ticks
-        let tickLength = CGFloat(12.0 + lockFactor * 10.0)
-        var ticks = Path()
-        ticks.move(to: CGPoint(x: leftCenter.x - baseRadius - tickLength, y: leftCenter.y))
-        ticks.addLine(to: CGPoint(x: leftCenter.x - baseRadius + 4, y: leftCenter.y))
-        ticks.move(to: CGPoint(x: rightCenter.x + baseRadius - 4, y: rightCenter.y))
-        ticks.addLine(to: CGPoint(x: rightCenter.x + baseRadius + tickLength, y: rightCenter.y))
-        context.stroke(ticks, with: .color(strokeColor.opacity(0.8)), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-
-        // Locked solid ring & center core when progress approaches 1.0
-        if lockFactor > 0.05 {
-            let lockedRingRect = CGRect(
-                x: reticleCenter.x - baseRadius,
-                y: reticleCenter.y - baseRadius,
-                width: baseRadius * 2,
-                height: baseRadius * 2
+        // Flat matte center lock square & progress ring
+        if lockFactor > 0.02 {
+            var arc = Path()
+            arc.addArc(
+                center: reticleCenter,
+                radius: radius + 10,
+                startAngle: .radians(-.pi * 0.5),
+                endAngle: .radians(-.pi * 0.5 + lockFactor * 2.0 * .pi),
+                clockwise: false
             )
-            context.stroke(
-                Path(ellipseIn: lockedRingRect),
-                with: .color(accent.opacity(pow(lockFactor, 1.8))),
-                style: StrokeStyle(lineWidth: CGFloat(4.0 + lockFactor * 6.0))
-            )
+            context.stroke(arc, with: .color(accent), style: StrokeStyle(lineWidth: 3.0, lineCap: .butt))
 
-            let coreRadius = CGFloat(4.0 + lockFactor * 12.0)
-            let coreRect = CGRect(
-                x: reticleCenter.x - coreRadius,
-                y: reticleCenter.y - coreRadius,
-                width: coreRadius * 2,
-                height: coreRadius * 2
-            )
-            context.fill(Path(ellipseIn: coreRect), with: .color(Color.white.opacity(0.45 + lockFactor * 0.55)))
+            let sqSize = CGFloat(8.0 + lockFactor * 16.0)
+            let sqRect = CGRect(x: reticleCenter.x - sqSize * 0.5, y: reticleCenter.y - sqSize * 0.5, width: sqSize, height: sqSize)
+            context.fill(Path(sqRect), with: .color(accent))
         }
     }
 
-    // MARK: - Level 2: Equivalent Exchange (Amber)
+    // MARK: - Co-Op Level 2: Equivalent Exchange (Ochre)
 
     private func drawEquivalentExchange(
         context: inout GraphicsContext,
-        size: CGSize,
+        theme: SwissTheme,
+        frame: CGRect,
         center: CGPoint,
-        time: TimeInterval,
         role: PlayerRole,
         alphaTelemetry: TelemetryPacket,
         betaTelemetry: TelemetryPacket,
@@ -270,143 +262,107 @@ struct PuzzleCanvasView: View {
         accent: Color
     ) {
         let lockFactor = isSolved ? 1.0 : progress
-        let pillarWidth = min(size.width * 0.22, 84)
-        let maxPillarHeight = size.height * 0.54
+        let colWidth = min(frame.width * 0.26, 86)
+        let colHeight = frame.height * 0.56
 
         switch role {
         case .alpha:
             let brightness = clamp01(Double(alphaTelemetry.screenBrightness))
             let isCharging = alphaTelemetry.isCharging
-            let activeHeight = max(maxPillarHeight * 0.22, maxPillarHeight * CGFloat(0.28 + brightness * 0.72))
+            let colRect = CGRect(
+                x: center.x - colWidth * 0.5,
+                y: center.y - colHeight * 0.5,
+                width: colWidth,
+                height: colHeight
+            )
 
-            // Outer aura rings when charging
-            if isCharging || lockFactor > 0.1 {
-                let auraCount = isCharging ? 4 : 2
-                for ring in 0..<auraCount {
-                    let raw = (time * 0.55 + Double(ring) / Double(auraCount)).truncatingRemainder(dividingBy: 1.0)
-                    let phase = raw < 0 ? raw + 1.0 : raw
-                    let expand = CGFloat(phase) * min(size.width * 0.32, 110)
-                    let auraRect = CGRect(
-                        x: center.x - pillarWidth * 0.5 - expand,
-                        y: center.y - activeHeight * 0.5 - expand * 0.7,
-                        width: pillarWidth + expand * 2,
-                        height: activeHeight + expand * 1.4
-                    )
-                    let auraAlpha = (1.0 - phase) * (isCharging ? 0.55 : 0.25) * (0.5 + brightness * 0.5)
-                    context.stroke(
-                        Path(roundedRect: auraRect, cornerRadius: (pillarWidth + expand * 2) * 0.45),
-                        with: .color(accent.opacity(auraAlpha)),
-                        style: StrokeStyle(lineWidth: 2.0)
-                    )
+            // Brightness flat ochre fill climbing from bottom
+            let fillH = colHeight * CGFloat(brightness)
+            let fillRect = CGRect(x: colRect.minX, y: colRect.maxY - fillH, width: colWidth, height: fillH)
+            context.fill(Path(fillRect), with: .color(accent))
+
+            // 85% target threshold tick line
+            let targetY = colRect.maxY - colHeight * 0.85
+            var targetLine = Path()
+            targetLine.move(to: CGPoint(x: colRect.minX - 14, y: targetY))
+            targetLine.addLine(to: CGPoint(x: colRect.maxX + 14, y: targetY))
+            context.stroke(targetLine, with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.5))
+
+            // Crisp 1pt sharp column frame
+            context.stroke(Path(colRect), with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.5))
+
+            // Charging indicator bars flanking column
+            if isCharging {
+                let barOffset: CGFloat = 18
+                for sign in [-1.0, 1.0] {
+                    let bx = sign < 0 ? colRect.minX - barOffset - 4 : colRect.maxX + barOffset
+                    let barRect = CGRect(x: bx, y: colRect.minY, width: 4, height: colHeight)
+                    context.fill(Path(barRect), with: .color(accent))
                 }
             }
 
-            // Radiant ambient glow
-            let glowRadius = max(activeHeight * 0.68, pillarWidth * 2.4)
-            let glowRect = CGRect(
-                x: center.x - glowRadius,
-                y: center.y - glowRadius,
-                width: glowRadius * 2,
-                height: glowRadius * 2
-            )
-            let glowIntensity = 0.16 + brightness * 0.34 + (isCharging ? 0.18 : 0) + lockFactor * 0.25
-            let glowGradient = Gradient(stops: [
-                .init(color: accent.opacity(min(0.85, glowIntensity)), location: 0.0),
-                .init(color: accent.opacity(min(0.32, glowIntensity * 0.35)), location: 0.5),
-                .init(color: accent.opacity(0.0), location: 1.0)
-            ])
-            context.fill(
-                Path(ellipseIn: glowRect),
-                with: .radialGradient(glowGradient, center: center, startRadius: 0, endRadius: glowRadius)
-            )
-
-            // Solid radiant amber vertical pillar
-            let pillarRect = CGRect(
-                x: center.x - pillarWidth * 0.5,
-                y: center.y - activeHeight * 0.5,
-                width: pillarWidth,
-                height: activeHeight
-            )
-            let pillarPath = Path(roundedRect: pillarRect, cornerRadius: pillarWidth * 0.22)
-            let fillOpacity = 0.32 + brightness * 0.58 + lockFactor * 0.10
-            context.fill(pillarPath, with: .color(accent.opacity(min(1.0, fillOpacity))))
-
-            // Inner white-hot synchronized core as progress -> 1.0
-            let innerWidth = pillarWidth * CGFloat(0.24 + lockFactor * 0.32)
-            let innerHeight = activeHeight * CGFloat(0.4 + lockFactor * 0.52)
-            let innerRect = CGRect(
-                x: center.x - innerWidth * 0.5,
-                y: center.y - innerHeight * 0.5,
-                width: innerWidth,
-                height: innerHeight
-            )
-            context.fill(
-                Path(roundedRect: innerRect, cornerRadius: innerWidth * 0.5),
-                with: .color(Color.white.opacity(0.18 + brightness * 0.22 + lockFactor * 0.55))
-            )
+            // Progress top cap fill
+            if lockFactor > 0.01 {
+                let capRect = CGRect(x: colRect.minX, y: colRect.minY - 12, width: colWidth * CGFloat(lockFactor), height: 6)
+                context.fill(Path(capRect), with: .color(theme.ink))
+            }
 
         case .beta:
-            let dimness = 1.0 - clamp01(Double(betaTelemetry.screenBrightness))
+            let brightness = clamp01(Double(betaTelemetry.screenBrightness))
             let isLowPower = betaTelemetry.isLowPowerMode
-            let pillarHeight = maxPillarHeight * CGFloat(0.62 + dimness * 0.24)
-            let pillarRect = CGRect(
-                x: center.x - pillarWidth * 0.5,
-                y: center.y - pillarHeight * 0.5 - 24,
-                width: pillarWidth,
-                height: pillarHeight
+            let colRect = CGRect(
+                x: center.x - colWidth * 0.5,
+                y: center.y - colHeight * 0.5 - 20,
+                width: colWidth,
+                height: colHeight
             )
-            let pillarPath = Path(roundedRect: pillarRect, cornerRadius: pillarWidth * 0.18)
 
-            // Synchronized fill climbing from bottom as progress -> 1.0
+            // Current brightness fill
+            let brightH = colHeight * CGFloat(brightness)
+            let brightRect = CGRect(x: colRect.minX, y: colRect.maxY - brightH, width: colWidth, height: brightH)
+            context.fill(Path(brightRect), with: .color(theme.ink.opacity(0.22)))
+
+            // 15% target tick line
+            let targetY = colRect.maxY - colHeight * 0.15
+            var targetLine = Path()
+            targetLine.move(to: CGPoint(x: colRect.minX - 14, y: targetY))
+            targetLine.addLine(to: CGPoint(x: colRect.maxX + 14, y: targetY))
+            context.stroke(targetLine, with: .color(accent), style: StrokeStyle(lineWidth: 1.5))
+
+            // Progress flat ochre fill
             if lockFactor > 0.01 {
-                let fillHeight = pillarHeight * CGFloat(lockFactor)
-                let fillRect = CGRect(
-                    x: pillarRect.minX,
-                    y: pillarRect.maxY - fillHeight,
-                    width: pillarRect.width,
-                    height: fillHeight
+                let pH = colHeight * CGFloat(lockFactor)
+                context.fill(
+                    Path(CGRect(x: colRect.minX, y: colRect.maxY - pH, width: colWidth, height: pH)),
+                    with: .color(accent)
                 )
-                context.drawLayer { layer in
-                    layer.clip(to: pillarPath)
-                    layer.fill(Path(fillRect), with: .color(accent.opacity(0.28 + lockFactor * 0.58)))
-                }
             }
 
-            // Hollow dim amber pillar stroke
-            let strokeOpacity = 0.28 + dimness * 0.48 + (isLowPower ? 0.18 : 0.0)
-            context.stroke(
-                pillarPath,
-                with: .color(accent.opacity(min(1.0, strokeOpacity))),
-                style: StrokeStyle(lineWidth: isLowPower ? 3.0 : 2.0)
-            )
+            context.stroke(Path(colRect), with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.5))
 
-            // Sharp bottom inverted triangle responding to Low Power Mode & dimness
-            let triTopY = pillarRect.maxY + 26
-            let triHalfWidth = pillarWidth * CGFloat(0.36 + (isLowPower ? 0.12 : 0.0))
-            let triHeight = CGFloat(28.0 + dimness * 14.0)
+            // Sharp bottom inverted triangle (solid ochre when Low Power Mode is active)
+            let triTopY = colRect.maxY + 20
+            let triHalf = colWidth * 0.36
+            let triH: CGFloat = 28
             var triangle = Path()
-            triangle.move(to: CGPoint(x: center.x - triHalfWidth, y: triTopY))
-            triangle.addLine(to: CGPoint(x: center.x + triHalfWidth, y: triTopY))
-            triangle.addLine(to: CGPoint(x: center.x, y: triTopY + triHeight))
+            triangle.move(to: CGPoint(x: center.x - triHalf, y: triTopY))
+            triangle.addLine(to: CGPoint(x: center.x + triHalf, y: triTopY))
+            triangle.addLine(to: CGPoint(x: center.x, y: triTopY + triH))
             triangle.closeSubpath()
 
             if isLowPower {
-                let pulse = 0.65 + 0.35 * sin(time * 3.0)
-                context.fill(triangle, with: .color(accent.opacity(0.45 + dimness * 0.4 * pulse + lockFactor * 0.15)))
+                context.fill(triangle, with: .color(accent))
             }
-            context.stroke(
-                triangle,
-                with: .color(accent.opacity(min(1.0, 0.35 + dimness * 0.55 + (isLowPower ? 0.15 : 0)))),
-                style: StrokeStyle(lineWidth: 2.2, lineJoin: .miter)
-            )
+            context.stroke(triangle, with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.5, lineJoin: .miter))
         }
     }
 
-    // MARK: - Level 3: Blind and Loud (Coral)
+    // MARK: - Co-Op Level 3: Blind and Loud (Vermilion)
 
     private func drawBlindAndLoud(
         context: inout GraphicsContext,
-        size: CGSize,
+        theme: SwissTheme,
+        frame: CGRect,
         center: CGPoint,
         time: TimeInterval,
         role: PlayerRole,
@@ -420,139 +376,101 @@ struct PuzzleCanvasView: View {
 
         switch role {
         case .alpha:
-            let radius = min(size.width, size.height) * 0.22
+            let radius = min(frame.width, frame.height) * 0.22
             let isTotality = alphaTelemetry.isProximityCovered && alphaTelemetry.isFaceDown
-            let partialAlign: Double = (alphaTelemetry.isProximityCovered ? 0.5 : 0.0) + (alphaTelemetry.isFaceDown ? 0.5 : 0.0)
-            let alignment = max(partialAlign, lockFactor)
+            let align = isTotality ? 1.0 : ((alphaTelemetry.isProximityCovered ? 0.5 : 0.0) + (alphaTelemetry.isFaceDown ? 0.5 : 0.0))
 
-            // Corona glow behind eclipse
-            let coronaRadius = radius * CGFloat(1.7 + alignment * 0.65 + lockFactor * 0.4)
-            let coronaRect = CGRect(
-                x: center.x - coronaRadius,
-                y: center.y - coronaRadius,
-                width: coronaRadius * 2,
-                height: coronaRadius * 2
-            )
-            let coronaAlpha = 0.22 + alignment * 0.32 + lockFactor * 0.38
-            let gradient = Gradient(stops: [
-                .init(color: accent.opacity(min(0.95, coronaAlpha)), location: 0.42),
-                .init(color: accent.opacity(min(0.35, coronaAlpha * 0.35)), location: 0.68),
-                .init(color: accent.opacity(0.0), location: 1.0)
-            ])
-            context.fill(
-                Path(ellipseIn: coronaRect),
-                with: .radialGradient(gradient, center: center, startRadius: radius * 0.7, endRadius: coronaRadius)
-            )
+            // Outer vermilion ring
+            let ringRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+            context.stroke(Path(ellipseIn: ringRect), with: .color(accent), style: StrokeStyle(lineWidth: 2.5))
 
-            // Outer glowing coral ring
-            let ringRect = CGRect(
-                x: center.x - radius,
-                y: center.y - radius,
-                width: radius * 2,
-                height: radius * 2
-            )
-            context.stroke(
-                Path(ellipseIn: ringRect),
-                with: .color(accent.opacity(0.75 + lockFactor * 0.25)),
-                style: StrokeStyle(lineWidth: CGFloat(3.0 + lockFactor * 5.0))
-            )
-
-            // Dark occulting disc that slides into exact totality when covered & face-down
-            let offsetAmount = CGFloat(1.0 - alignment) * radius * 0.72
-            let driftAngle = time * 0.5
-            let occultCenter = CGPoint(
-                x: center.x + (isTotality ? 0 : offsetAmount * CGFloat(cos(driftAngle) * 0.25 + 0.85)),
-                y: center.y - (isTotality ? 0 : offsetAmount * CGFloat(sin(driftAngle) * 0.25 + 0.35))
-            )
-            let occultRadius = radius * 0.96
+            // Flat ink occulting disc sliding into totality
+            let offset = CGFloat(1.0 - max(align, lockFactor)) * radius * 0.72
+            let occultCenter = CGPoint(x: center.x + offset, y: center.y - offset * 0.4)
             let occultRect = CGRect(
-                x: occultCenter.x - occultRadius,
-                y: occultCenter.y - occultRadius,
-                width: occultRadius * 2,
-                height: occultRadius * 2
+                x: occultCenter.x - radius * 0.92,
+                y: occultCenter.y - radius * 0.92,
+                width: radius * 1.84,
+                height: radius * 1.84
             )
-            context.fill(Path(ellipseIn: occultRect), with: .color(Color.black))
+            context.fill(Path(ellipseIn: occultRect), with: .color(theme.ink))
 
-            // Subtle totality inner corona rim
-            if isTotality || lockFactor > 0.1 {
-                context.stroke(
-                    Path(ellipseIn: ringRect),
-                    with: .color(Color.white.opacity(0.2 + lockFactor * 0.7)),
-                    style: StrokeStyle(lineWidth: CGFloat(1.2 + lockFactor * 2.0))
+            if lockFactor > 0.02 {
+                var progressArc = Path()
+                progressArc.addArc(
+                    center: center,
+                    radius: radius + 10,
+                    startAngle: .radians(-.pi * 0.5),
+                    endAngle: .radians(-.pi * 0.5 + lockFactor * 2.0 * .pi),
+                    clockwise: false
                 )
+                context.stroke(progressArc, with: .color(accent), style: StrokeStyle(lineWidth: 3.0, lineCap: .butt))
             }
 
         case .beta:
-            // Map micDecibels (-60...0 dBFS) to normalized acoustic energy (0...1)
             let normalizedMic = clamp01((Double(betaTelemetry.micDecibels) + 60.0) / 60.0)
-            let diamondRadius = min(size.width, size.height) * 0.17
-            let maxArcRadius = hypot(size.width, size.height) * 0.46
+            let diamondRadius = min(frame.width, frame.height) * 0.16
+            let maxArcRadius = min(frame.width, frame.height) * 0.44
 
-            // Expanding concentric acoustic coral arcs driven by micDecibels
-            let arcCount = 5
-            let speed = 0.35 + normalizedMic * 1.15
-            for ring in 0..<arcCount {
-                let raw = (time * speed + Double(ring) / Double(arcCount)).truncatingRemainder(dividingBy: 1.0)
-                let phase = raw < 0 ? raw + 1.0 : raw
-                let arcRadius = diamondRadius * 1.15 + CGFloat(phase) * (maxArcRadius - diamondRadius) * CGFloat(0.35 + normalizedMic * 0.65)
-                let alpha = (1.0 - phase) * (0.16 + normalizedMic * 0.72)
-                guard alpha > 0.01 else { continue }
+            // Expanding crisp ink/vermilion acoustic arcs clipped to drafting sheet
+            context.drawLayer { layer in
+                layer.clip(to: Path(frame))
+                let arcCount = 5
+                let speed = 0.35 + normalizedMic * 1.05
+                for ring in 0..<arcCount {
+                    let raw = (time * speed + Double(ring) / Double(arcCount)).truncatingRemainder(dividingBy: 1.0)
+                    let phase = raw < 0 ? raw + 1.0 : raw
+                    let r = diamondRadius * 1.2 + CGFloat(phase) * (maxArcRadius - diamondRadius) * CGFloat(0.35 + normalizedMic * 0.65)
+                    let alpha = (1.0 - phase) * (0.25 + normalizedMic * 0.75)
 
-                let span = 0.55 + normalizedMic * 0.75
-                for side in 0..<4 {
-                    let baseAngle = Double(side) * (.pi * 0.5)
-                    var arcPath = Path()
-                    arcPath.addArc(
-                        center: center,
-                        radius: arcRadius,
-                        startAngle: .radians(baseAngle - span * 0.5),
-                        endAngle: .radians(baseAngle + span * 0.5),
-                        clockwise: false
-                    )
-                    context.stroke(
-                        arcPath,
-                        with: .color(accent.opacity(alpha)),
-                        style: StrokeStyle(lineWidth: CGFloat(1.4 + normalizedMic * 2.8), lineCap: .round)
-                    )
+                    for side in 0..<4 {
+                        let baseAngle = Double(side) * (.pi * 0.5)
+                        var arc = Path()
+                        arc.addArc(
+                            center: center,
+                            radius: r,
+                            startAngle: .radians(baseAngle - 0.52),
+                            endAngle: .radians(baseAngle + 0.52),
+                            clockwise: false
+                        )
+                        layer.stroke(
+                            arc,
+                            with: .color(normalizedMic >= 0.70 ? accent.opacity(alpha) : theme.ink.opacity(alpha)),
+                            style: StrokeStyle(lineWidth: 1.5, lineCap: .butt)
+                        )
+                    }
                 }
             }
 
-            // Center diamond path
-            let pulseRadius = diamondRadius * CGFloat(1.0 + normalizedMic * 0.08)
+            // Sharp center diamond
             var diamond = Path()
-            diamond.move(to: CGPoint(x: center.x, y: center.y - pulseRadius))
-            diamond.addLine(to: CGPoint(x: center.x + pulseRadius, y: center.y))
-            diamond.addLine(to: CGPoint(x: center.x, y: center.y + pulseRadius))
-            diamond.addLine(to: CGPoint(x: center.x - pulseRadius, y: center.y))
+            diamond.move(to: CGPoint(x: center.x, y: center.y - diamondRadius))
+            diamond.addLine(to: CGPoint(x: center.x + diamondRadius, y: center.y))
+            diamond.addLine(to: CGPoint(x: center.x, y: center.y + diamondRadius))
+            diamond.addLine(to: CGPoint(x: center.x - diamondRadius, y: center.y))
             diamond.closeSubpath()
 
-            // Fill diamond from center outward as progress -> 1.0
             if lockFactor > 0.01 {
-                let fillRadius = pulseRadius * CGFloat(lockFactor)
-                var innerDiamond = Path()
-                innerDiamond.move(to: CGPoint(x: center.x, y: center.y - fillRadius))
-                innerDiamond.addLine(to: CGPoint(x: center.x + fillRadius, y: center.y))
-                innerDiamond.addLine(to: CGPoint(x: center.x, y: center.y + fillRadius))
-                innerDiamond.addLine(to: CGPoint(x: center.x - fillRadius, y: center.y))
-                innerDiamond.closeSubpath()
-                context.fill(innerDiamond, with: .color(accent.opacity(0.45 + lockFactor * 0.55)))
+                let r = diamondRadius * CGFloat(lockFactor)
+                var inner = Path()
+                inner.move(to: CGPoint(x: center.x, y: center.y - r))
+                inner.addLine(to: CGPoint(x: center.x + r, y: center.y))
+                inner.addLine(to: CGPoint(x: center.x, y: center.y + r))
+                inner.addLine(to: CGPoint(x: center.x - r, y: center.y))
+                inner.closeSubpath()
+                context.fill(inner, with: .color(accent))
             }
-
-            context.stroke(
-                diamond,
-                with: .color(accent.opacity(0.65 + normalizedMic * 0.35)),
-                style: StrokeStyle(lineWidth: CGFloat(2.4 + lockFactor * 2.2), lineJoin: .miter)
-            )
+            context.stroke(diamond, with: .color(theme.ink), style: StrokeStyle(lineWidth: 2.0, lineJoin: .miter))
         }
     }
 
-    // MARK: - Solo Level 1: Contrast (Amber — Brightness vs Volume)
+    // MARK: - Solo Level 1: Contrast (Ochre — Independent Brightness & Volume Calibration Bars)
 
     private func drawSoloContrast(
         context: inout GraphicsContext,
-        size: CGSize,
+        theme: SwissTheme,
+        frame: CGRect,
         center: CGPoint,
-        time: TimeInterval,
         telemetry: TelemetryPacket,
         progress: Double,
         isSolved: Bool,
@@ -561,102 +479,121 @@ struct PuzzleCanvasView: View {
         let lockFactor = isSolved ? 1.0 : progress
         let brightness = clamp01(Double(telemetry.screenBrightness))
         let volume = clamp01(Double(telemetry.outputVolume))
-        let dimProgress = clamp01((1.0 - brightness) / 0.90)
-        let volProgress = clamp01(volume / 0.90)
+        let isBrightnessMet = telemetry.screenBrightness <= 0.15
+        let isVolumeMet = telemetry.outputVolume >= 0.85
 
-        let barWidth = min(size.width * 0.13, 46)
-        let maxBarHeight = size.height * 0.48
-        let separation = CGFloat((1.0 - lockFactor) * Double(min(size.width * 0.17, 68)))
+        let barWidth = min(frame.width * 0.18, 56)
+        let barHeight = frame.height * 0.56
+        let topY = center.y - barHeight * 0.5
+        let halfGap = min(frame.width * 0.14, 48)
 
-        let leftX = center.x - separation - barWidth * 0.5
-        let rightX = center.x + separation - barWidth * 0.5
-        let topY = center.y - maxBarHeight * 0.5
+        let leftRect = CGRect(x: center.x - halfGap - barWidth, y: topY, width: barWidth, height: barHeight)
+        let rightRect = CGRect(x: center.x + halfGap, y: topY, width: barWidth, height: barHeight)
 
-        // Ambient glow when both bars converge
-        let glowStrength = (dimProgress * 0.2 + volProgress * 0.2 + lockFactor * 0.5)
-        if glowStrength > 0.04 {
-            let glowRadius = maxBarHeight * CGFloat(0.55 + lockFactor * 0.25)
-            let glowRect = CGRect(
-                x: center.x - glowRadius,
-                y: center.y - glowRadius,
-                width: glowRadius * 2,
-                height: glowRadius * 2
-            )
-            let gradient = Gradient(stops: [
-                .init(color: accent.opacity(min(0.75, glowStrength * 0.65)), location: 0.0),
-                .init(color: accent.opacity(0.0), location: 1.0)
-            ])
-            context.fill(
-                Path(ellipseIn: glowRect),
-                with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: glowRadius)
-            )
+        // Draw precision calibration ruler ticks alongside both bars
+        var rulerTicks = Path()
+        for step in 0...10 {
+            let y = topY + barHeight * CGFloat(1.0 - Double(step) / 10.0)
+            let tickLen: CGFloat = step.isMultiple(of: 5) ? 9 : 5
+            rulerTicks.move(to: CGPoint(x: leftRect.minX - tickLen - 3, y: y))
+            rulerTicks.addLine(to: CGPoint(x: leftRect.minX - 3, y: y))
+            rulerTicks.move(to: CGPoint(x: rightRect.maxX + 3, y: y))
+            rulerTicks.addLine(to: CGPoint(x: rightRect.maxX + tickLen + 3, y: y))
         }
+        context.stroke(rulerTicks, with: .color(theme.mutedInk), style: StrokeStyle(lineWidth: 1.0))
 
-        // Left bar: screen brightness (hollow frame, inner fill drains downward as screen dims)
-        let leftFrame = CGRect(x: leftX, y: topY, width: barWidth, height: maxBarHeight)
-        let leftPath = Path(roundedRect: leftFrame, cornerRadius: barWidth * 0.35)
-        let brightFillHeight = maxBarHeight * CGFloat(brightness)
-        if brightFillHeight > 1 {
-            let brightRect = CGRect(
-                x: leftFrame.minX,
-                y: leftFrame.maxY - brightFillHeight,
-                width: barWidth,
-                height: brightFillHeight
-            )
-            context.drawLayer { layer in
-                layer.clip(to: leftPath)
-                layer.fill(Path(brightRect), with: .color(accent.opacity(0.22 + brightness * 0.45)))
-            }
-        }
-        context.stroke(
-            leftPath,
-            with: .color(accent.opacity(0.35 + dimProgress * 0.65)),
-            style: StrokeStyle(lineWidth: CGFloat(2.0 + lockFactor * 1.5))
-        )
-
-        // Right bar: system volume (solid amber bar rising upward as volume increases)
-        let rightFrame = CGRect(x: rightX, y: topY, width: barWidth, height: maxBarHeight)
-        let rightPath = Path(roundedRect: rightFrame, cornerRadius: barWidth * 0.35)
-        let volFillHeight = max(barWidth * 0.4, maxBarHeight * CGFloat(volume))
-        let volRect = CGRect(
-            x: rightFrame.minX,
-            y: rightFrame.maxY - volFillHeight,
+        // Left Bar: Live Screen Brightness (target zone <= 15% at bottom)
+        let leftTargetZoneH = barHeight * 0.15
+        let leftTargetRect = CGRect(
+            x: leftRect.minX,
+            y: leftRect.maxY - leftTargetZoneH,
             width: barWidth,
-            height: volFillHeight
+            height: leftTargetZoneH
         )
-        context.drawLayer { layer in
-            layer.clip(to: rightPath)
-            layer.fill(Path(volRect), with: .color(accent.opacity(0.45 + volProgress * 0.55)))
+        theme.drawDiagonalHatch(context: &context, rect: leftTargetRect, spacing: 6)
+
+        let brightFillH = barHeight * CGFloat(brightness)
+        if brightFillH > 0.5 {
+            let brightFillRect = CGRect(
+                x: leftRect.minX,
+                y: leftRect.maxY - brightFillH,
+                width: barWidth,
+                height: brightFillH
+            )
+            context.fill(Path(brightFillRect), with: .color(isBrightnessMet ? accent : theme.ink.opacity(0.75)))
         }
+        context.stroke(Path(leftRect), with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.5))
+
+        // Left target notch at 15%
+        let leftTargetY = leftRect.maxY - leftTargetZoneH
+        var leftNotch = Path()
+        leftNotch.move(to: CGPoint(x: leftRect.minX - 10, y: leftTargetY))
+        leftNotch.addLine(to: CGPoint(x: leftRect.maxX + 10, y: leftTargetY))
+        context.stroke(leftNotch, with: .color(accent), style: StrokeStyle(lineWidth: 2.0))
+
+        // Minimalist sun/dot icon below left bar (hollow circle = dim target)
+        let leftIconCenter = CGPoint(x: leftRect.midX, y: leftRect.maxY + 22)
         context.stroke(
-            rightPath,
-            with: .color(accent.opacity(0.35 + volProgress * 0.65)),
-            style: StrokeStyle(lineWidth: CGFloat(2.0 + lockFactor * 1.5))
+            Path(ellipseIn: CGRect(x: leftIconCenter.x - 6, y: leftIconCenter.y - 6, width: 12, height: 12)),
+            with: .color(isBrightnessMet ? accent : theme.ink),
+            style: StrokeStyle(lineWidth: 1.5)
         )
 
-        // Converged white-amber lock core as progress -> 1.0
-        if lockFactor > 0.05 {
-            let coreW = barWidth * CGFloat(0.4 + lockFactor * 0.6)
-            let coreH = maxBarHeight * CGFloat(0.3 + lockFactor * 0.7)
-            let pulse = 0.85 + 0.15 * sin(time * 4.0)
-            let coreRect = CGRect(
-                x: center.x - coreW * 0.5,
-                y: center.y - coreH * 0.5,
-                width: coreW,
-                height: coreH
+        // Right Bar: Live Output Volume (target zone >= 85% at top)
+        let rightTargetZoneH = barHeight * 0.15
+        let rightTargetRect = CGRect(
+            x: rightRect.minX,
+            y: rightRect.minY,
+            width: barWidth,
+            height: rightTargetZoneH
+        )
+        theme.drawDiagonalHatch(context: &context, rect: rightTargetRect, spacing: 6)
+
+        let volFillH = barHeight * CGFloat(volume)
+        if volFillH > 0.5 {
+            let volFillRect = CGRect(
+                x: rightRect.minX,
+                y: rightRect.maxY - volFillH,
+                width: barWidth,
+                height: volFillH
             )
-            context.fill(
-                Path(roundedRect: coreRect, cornerRadius: coreW * 0.45),
-                with: .color(Color.white.opacity(lockFactor * 0.72 * pulse))
-            )
+            context.fill(Path(volFillRect), with: .color(isVolumeMet ? accent : theme.ink.opacity(0.75)))
+        }
+        context.stroke(Path(rightRect), with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.5))
+
+        // Right target notch at 85%
+        let rightTargetY = rightRect.minY + rightTargetZoneH
+        var rightNotch = Path()
+        rightNotch.move(to: CGPoint(x: rightRect.minX - 10, y: rightTargetY))
+        rightNotch.addLine(to: CGPoint(x: rightRect.maxX + 10, y: rightTargetY))
+        context.stroke(rightNotch, with: .color(accent), style: StrokeStyle(lineWidth: 2.0))
+
+        // Minimalist stepped volume bars icon below right bar
+        let rightIconCenter = CGPoint(x: rightRect.midX, y: rightRect.maxY + 22)
+        for step in 0..<3 {
+            let h = CGFloat(5 + step * 4)
+            let bx = rightIconCenter.x - 8 + CGFloat(step) * 6
+            let bar = CGRect(x: bx, y: rightIconCenter.y + 6 - h, width: 3.5, height: h)
+            context.fill(Path(bar), with: .color(isVolumeMet ? accent : theme.ink))
+        }
+
+        // Center vertical hold-progress spine between the two calibration bars
+        let spineWidth: CGFloat = 6
+        let spineRect = CGRect(x: center.x - spineWidth * 0.5, y: topY, width: spineWidth, height: barHeight)
+        context.stroke(Path(spineRect), with: .color(theme.hairline), style: StrokeStyle(lineWidth: 1.0))
+        if lockFactor > 0.01 {
+            let fillH = barHeight * CGFloat(lockFactor)
+            let fillRect = CGRect(x: spineRect.minX, y: spineRect.maxY - fillH, width: spineWidth, height: fillH)
+            context.fill(Path(fillRect), with: .color(accent))
         }
     }
 
-    // MARK: - Solo Level 2: Stillness (Coral — Face-Down & Still)
+    // MARK: - Solo Level 2: Stillness (Vermilion — Contracting Eclipse)
 
     private func drawSoloStillness(
         context: inout GraphicsContext,
-        size: CGSize,
+        theme: SwissTheme,
+        frame: CGRect,
         center: CGPoint,
         time: TimeInterval,
         telemetry: TelemetryPacket,
@@ -665,79 +602,64 @@ struct PuzzleCanvasView: View {
         accent: Color
     ) {
         let lockFactor = isSolved ? 1.0 : progress
-        let baseRadius = min(size.width, size.height) * 0.21
-        let accelNorm = clamp01(telemetry.userAccelerationMagnitude / 0.35)
+        let baseRadius = min(frame.width, frame.height) * 0.21
+        let accelNorm = clamp01(telemetry.userAccelerationMagnitude / 0.30)
         let stillness = 1.0 - accelNorm
         let isCovered = telemetry.isProximityCovered && telemetry.isFaceDown
 
-        // Contracting outer motion halo: expands and jitters with motion, tightens cleanly when still
-        let haloExpansion = CGFloat((1.0 - stillness) * 58.0 * (1.0 - lockFactor * 0.7))
-        let jitterX = CGFloat(sin(time * 26.0) * accelNorm * 7.0)
-        let jitterY = CGFloat(cos(time * 21.0) * accelNorm * 7.0)
-        let haloCenter = CGPoint(x: center.x + jitterX, y: center.y + jitterY)
-        let haloRadius = baseRadius + 10 + haloExpansion
-
-        let haloRect = CGRect(
-            x: haloCenter.x - haloRadius,
-            y: haloCenter.y - haloRadius,
-            width: haloRadius * 2,
-            height: haloRadius * 2
+        // Contracting motion frame: expands and jitters with motion, locks onto inner ring when still
+        let expansion = CGFloat((1.0 - stillness) * 54.0 * (1.0 - lockFactor * 0.7))
+        let jitterX = CGFloat(sin(time * 26.0) * accelNorm * 6.0)
+        let jitterY = CGFloat(cos(time * 21.0) * accelNorm * 6.0)
+        let motionRadius = baseRadius + 8 + expansion
+        let motionRect = CGRect(
+            x: center.x + jitterX - motionRadius,
+            y: center.y + jitterY - motionRadius,
+            width: motionRadius * 2,
+            height: motionRadius * 2
         )
         context.stroke(
-            Path(ellipseIn: haloRect),
-            with: .color(accent.opacity(0.24 + stillness * 0.56)),
-            style: StrokeStyle(lineWidth: CGFloat(1.6 + stillness * 2.2), dash: accelNorm > 0.15 ? [6, 8] : [])
+            Path(ellipseIn: motionRect),
+            with: .color(accelNorm > 0.20 ? theme.mutedInk : accent),
+            style: StrokeStyle(lineWidth: 1.5, dash: accelNorm > 0.12 ? [6, 6] : [])
         )
 
         // Core eclipse ring
-        let ringRect = CGRect(
-            x: center.x - baseRadius,
-            y: center.y - baseRadius,
-            width: baseRadius * 2,
-            height: baseRadius * 2
-        )
-        context.stroke(
-            Path(ellipseIn: ringRect),
-            with: .color(accent.opacity(0.65 + lockFactor * 0.35)),
-            style: StrokeStyle(lineWidth: CGFloat(2.8 + lockFactor * 4.5))
-        )
+        let ringRect = CGRect(x: center.x - baseRadius, y: center.y - baseRadius, width: baseRadius * 2, height: baseRadius * 2)
+        context.stroke(Path(ellipseIn: ringRect), with: .color(theme.ink), style: StrokeStyle(lineWidth: 2.0))
 
-        // Occulting disc settling into exact center when face-down & covered
+        // Flat ink occulting disc centering when covered & face-down
         let align = isCovered ? 1.0 : ((telemetry.isProximityCovered ? 0.5 : 0.0) + (telemetry.isFaceDown ? 0.5 : 0.0))
         let offset = CGFloat(1.0 - align) * baseRadius * 0.62
-        let occultCenter = CGPoint(x: center.x + offset, y: center.y - offset * 0.5)
-        let occultRadius = baseRadius * 0.94
+        let occultCenter = CGPoint(x: center.x + offset, y: center.y - offset * 0.45)
         let occultRect = CGRect(
-            x: occultCenter.x - occultRadius,
-            y: occultCenter.y - occultRadius,
-            width: occultRadius * 2,
-            height: occultRadius * 2
+            x: occultCenter.x - baseRadius * 0.90,
+            y: occultCenter.y - baseRadius * 0.90,
+            width: baseRadius * 1.80,
+            height: baseRadius * 1.80
         )
-        context.fill(Path(ellipseIn: occultRect), with: .color(Color.black))
+        context.fill(Path(ellipseIn: occultRect), with: .color(theme.ink))
 
-        // Inner progress ring locking to crisp white-coral totality
+        // Progress calibration arc
         if lockFactor > 0.02 {
             var arc = Path()
             arc.addArc(
                 center: center,
-                radius: baseRadius,
+                radius: baseRadius + 8,
                 startAngle: .radians(-.pi * 0.5),
                 endAngle: .radians(-.pi * 0.5 + lockFactor * 2.0 * .pi),
                 clockwise: false
             )
-            context.stroke(
-                arc,
-                with: .color(Color.white.opacity(0.35 + lockFactor * 0.65)),
-                style: StrokeStyle(lineWidth: CGFloat(2.2 + lockFactor * 2.5), lineCap: .round)
-            )
+            context.stroke(arc, with: .color(accent), style: StrokeStyle(lineWidth: 3.5, lineCap: .butt))
         }
     }
 
-    // MARK: - Solo Level 3: Polarity (Mint — Magnetometer)
+    // MARK: - Solo Level 3: Polarity (Pine — Magnetic Dipole Field Lines)
 
     private func drawSoloPolarity(
         context: inout GraphicsContext,
-        size: CGSize,
+        theme: SwissTheme,
+        frame: CGRect,
         center: CGPoint,
         time: TimeInterval,
         telemetry: TelemetryPacket,
@@ -749,36 +671,23 @@ struct PuzzleCanvasView: View {
         let fieldNorm = clamp01((telemetry.magneticFieldMicroTesla - 50.0) / 70.0)
         let intensity = max(fieldNorm, lockFactor)
 
-        // Radiant mint core glow growing with magnetic flux
-        let glowRadius = min(size.width, size.height) * CGFloat(0.24 + intensity * 0.28)
-        let glowRect = CGRect(
-            x: center.x - glowRadius,
-            y: center.y - glowRadius,
-            width: glowRadius * 2,
-            height: glowRadius * 2
-        )
-        let gradient = Gradient(stops: [
-            .init(color: accent.opacity(0.18 + intensity * 0.58), location: 0.0),
-            .init(color: accent.opacity(intensity * 0.18), location: 0.55),
-            .init(color: accent.opacity(0.0), location: 1.0)
-        ])
-        context.fill(
-            Path(ellipseIn: glowRect),
-            with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: glowRadius)
-        )
-
-        // Symmetric dipole field lines bending inward as uT rises
-        let poleOffset = min(size.height * 0.22, 160) * CGFloat(1.0 - intensity * 0.28)
+        let poleOffset = min(frame.height * 0.24, 160) * CGFloat(1.0 - intensity * 0.26)
         let topPole = CGPoint(x: center.x, y: center.y - poleOffset)
         let bottomPole = CGPoint(x: center.x, y: center.y + poleOffset)
 
+        // Vertical dipole axis
+        var axis = Path()
+        axis.move(to: topPole)
+        axis.addLine(to: bottomPole)
+        context.stroke(axis, with: .color(theme.mutedInk), style: StrokeStyle(lineWidth: 1.0))
+
+        // Symmetric dipole field curves bending inward as uT rises
         let curveCount = 5
         for side in [-1.0, 1.0] {
             for idx in 1...curveCount {
-                let spread = CGFloat(idx) * min(size.width * 0.095, 36)
-                // Bend inward toward center as magnetic flux increases
+                let spread = CGFloat(idx) * min(frame.width * 0.095, 34)
                 let pinch = CGFloat(1.0 - intensity * 0.58)
-                let wave = CGFloat(sin(time * (1.8 + intensity * 3.0) + Double(idx)) * (1.0 - lockFactor) * 4.0)
+                let wave = CGFloat(sin(time * (1.8 + intensity * 2.5) + Double(idx)) * (1.0 - lockFactor) * 3.0)
                 let controlX = center.x + CGFloat(side) * (spread * pinch + wave)
 
                 var curve = Path()
@@ -789,63 +698,57 @@ struct PuzzleCanvasView: View {
                     control2: CGPoint(x: controlX, y: center.y + poleOffset * 0.55)
                 )
 
-                let alpha = (0.22 + intensity * 0.65) * (1.0 - Double(idx - 1) * 0.12)
-                context.stroke(
-                    curve,
-                    with: .color(accent.opacity(alpha)),
-                    style: StrokeStyle(lineWidth: CGFloat(1.3 + intensity * 1.8), lineCap: .round)
-                )
+                let lineColor = fieldNorm >= 0.99 || lockFactor > 0.05 ? accent : theme.ink.opacity(0.65)
+                context.stroke(curve, with: .color(lineColor), style: StrokeStyle(lineWidth: 1.4, lineCap: .butt))
             }
         }
 
-        // Center hexagonal core filling as progress -> 1.0
-        let hexRadius = min(size.width, size.height) * CGFloat(0.09 + lockFactor * 0.05)
-        var hex = Path()
-        for step in 0..<6 {
-            let angle = -Double.pi / 2.0 + Double(step) * (Double.pi / 3.0)
-            let pt = CGPoint(
-                x: center.x + CGFloat(cos(angle)) * hexRadius,
-                y: center.y + CGFloat(sin(angle)) * hexRadius
-            )
-            if step == 0 { hex.move(to: pt) } else { hex.addLine(to: pt) }
+        // Sharp pole registration squares
+        for pole in [topPole, bottomPole] {
+            context.fill(Path(CGRect(x: pole.x - 3.5, y: pole.y - 3.5, width: 7, height: 7)), with: .color(theme.ink))
         }
-        hex.closeSubpath()
+
+        // Center flat diamond core filling as progress -> 1.0
+        let coreRadius = min(frame.width, frame.height) * CGFloat(0.11 + lockFactor * 0.03)
+        var diamond = Path()
+        diamond.move(to: CGPoint(x: center.x, y: center.y - coreRadius))
+        diamond.addLine(to: CGPoint(x: center.x + coreRadius, y: center.y))
+        diamond.addLine(to: CGPoint(x: center.x, y: center.y + coreRadius))
+        diamond.addLine(to: CGPoint(x: center.x - coreRadius, y: center.y))
+        diamond.closeSubpath()
 
         if lockFactor > 0.01 {
-            context.fill(hex, with: .color(accent.opacity(0.35 + lockFactor * 0.65)))
+            let innerR = coreRadius * CGFloat(lockFactor)
+            var inner = Path()
+            inner.move(to: CGPoint(x: center.x, y: center.y - innerR))
+            inner.addLine(to: CGPoint(x: center.x + innerR, y: center.y))
+            inner.addLine(to: CGPoint(x: center.x, y: center.y + innerR))
+            inner.addLine(to: CGPoint(x: center.x - innerR, y: center.y))
+            inner.closeSubpath()
+            context.fill(inner, with: .color(accent))
         }
-        context.stroke(
-            hex,
-            with: .color(accent.opacity(0.75 + intensity * 0.25)),
-            style: StrokeStyle(lineWidth: CGFloat(2.2 + lockFactor * 2.0), lineJoin: .round)
-        )
+        context.stroke(diamond, with: .color(theme.ink), style: StrokeStyle(lineWidth: 2.0, lineJoin: .miter))
     }
 
     // MARK: - Default Plugin Fallback Renderer
 
     private func drawDefaultPlugin(
         context: inout GraphicsContext,
-        size: CGSize,
+        theme: SwissTheme,
+        frame: CGRect,
         center: CGPoint,
-        time: TimeInterval,
         progress: Double,
         closeness: Double,
         isSolved: Bool,
         accent: Color
     ) {
         let lockFactor = isSolved ? 1.0 : progress
-        let radius = min(size.width, size.height) * 0.22
+        let radius = min(frame.width, frame.height) * 0.22
 
-        // Track ring
         let trackRect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        context.stroke(
-            Path(ellipseIn: trackRect),
-            with: .color(accent.opacity(0.22 + closeness * 0.2)),
-            style: StrokeStyle(lineWidth: 2.5)
-        )
+        context.stroke(Path(ellipseIn: trackRect), with: .color(theme.mutedInk), style: StrokeStyle(lineWidth: 1.5))
 
-        // Radial progress arc
-        if lockFactor > 0.005 {
+        if lockFactor > 0.01 {
             var arc = Path()
             arc.addArc(
                 center: center,
@@ -854,86 +757,94 @@ struct PuzzleCanvasView: View {
                 endAngle: .radians(-.pi * 0.5 + lockFactor * 2.0 * .pi),
                 clockwise: false
             )
-            context.stroke(
-                arc,
-                with: .color(accent.opacity(0.95)),
-                style: StrokeStyle(lineWidth: 5.0, lineCap: .round)
-            )
+            context.stroke(arc, with: .color(accent), style: StrokeStyle(lineWidth: 3.5, lineCap: .butt))
         }
 
-        // Center hexagon polygon
-        let sides = 6
-        let polyRadius = radius * CGFloat(0.42 + closeness * 0.14)
-        let rotation = time * 0.25
-        var polygon = Path()
-        for step in 0..<sides {
-            let angle = rotation + Double(step) * (2.0 * .pi / Double(sides))
-            let pt = CGPoint(
-                x: center.x + CGFloat(cos(angle)) * polyRadius,
-                y: center.y + CGFloat(sin(angle)) * polyRadius
-            )
-            if step == 0 {
-                polygon.move(to: pt)
-            } else {
-                polygon.addLine(to: pt)
-            }
-        }
-        polygon.closeSubpath()
-
+        let boxSize = radius * CGFloat(0.65 + closeness * 0.2)
+        let boxRect = CGRect(x: center.x - boxSize * 0.5, y: center.y - boxSize * 0.5, width: boxSize, height: boxSize)
         if lockFactor > 0.01 {
-            context.fill(polygon, with: .color(accent.opacity(0.25 + lockFactor * 0.75)))
+            context.fill(Path(boxRect), with: .color(accent.opacity(lockFactor)))
         }
-        context.stroke(
-            polygon,
-            with: .color(accent.opacity(0.85)),
-            style: StrokeStyle(lineWidth: 2.2, lineJoin: .round)
-        )
+        context.stroke(Path(boxRect), with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.5))
     }
 
-    // MARK: - Synchronized Solve Bloom
+    // MARK: - Solve Stamp & One-Time Exit Gesture Cue
 
-    private func solveBloomPhase(now: Date, isSolved: Bool) -> Double? {
+    private func solveStampPhase(now: Date, isSolved: Bool) -> Double? {
         guard isSolved, let solvedTimestamp else { return nil }
         let elapsed = now.timeIntervalSince(solvedTimestamp)
-        guard elapsed >= 0, elapsed <= 1.25 else { return nil }
-        return min(1.0, elapsed / 1.25)
+        guard elapsed >= 0, elapsed <= 0.9 else { return nil }
+        return min(1.0, elapsed / 0.9)
     }
 
-    private func drawSolveBloom(
+    private func drawSolveStamp(
         context: inout GraphicsContext,
-        size: CGSize,
-        center: CGPoint,
+        frame: CGRect,
         phase: Double,
         accent: Color
     ) {
-        let maxRadius = hypot(size.width, size.height) * 0.68
-        let eased = 1.0 - pow(1.0 - phase, 3.0)
-        let bloomRadius = maxRadius * CGFloat(eased)
-        let alpha = pow(1.0 - phase, 1.6)
-
-        // Luminous expanding radial wave
-        let bloomRect = CGRect(
-            x: center.x - bloomRadius,
-            y: center.y - bloomRadius,
-            width: bloomRadius * 2,
-            height: bloomRadius * 2
-        )
-        let gradient = Gradient(stops: [
-            .init(color: Color.white.opacity(0.55 * alpha), location: 0.0),
-            .init(color: accent.opacity(0.42 * alpha), location: 0.5),
-            .init(color: accent.opacity(0.0), location: 1.0)
-        ])
-        context.fill(
-            Path(ellipseIn: bloomRect),
-            with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: max(1, bloomRadius))
-        )
-
-        // Crisp shockwave ring
+        let inset = CGFloat(phase * 18.0)
+        let alpha = 1.0 - phase
         context.stroke(
-            Path(ellipseIn: bloomRect),
-            with: .color(Color.white.opacity(0.85 * alpha)),
-            style: StrokeStyle(lineWidth: CGFloat(4.0 * (1.0 - phase * 0.7)))
+            Path(frame.insetBy(dx: inset, dy: inset)),
+            with: .color(accent.opacity(alpha)),
+            style: StrokeStyle(lineWidth: CGFloat(4.0 * (1.0 - phase * 0.6)))
         )
+    }
+
+    private func exitHintPhase(now: Date) -> Double? {
+        guard let exitHintStartDate else { return nil }
+        let elapsed = now.timeIntervalSince(exitHintStartDate)
+        guard elapsed >= 0, elapsed <= 2.5 else { return nil }
+        return elapsed / 2.5
+    }
+
+    /// Minimalist two-finger concentric ink touch-rings in the bottom-right corner
+    /// pulsing and filling over 2.5s to visually hint the 2-finger long-press exit gesture.
+    private func drawTwoFingerExitCue(
+        context: inout GraphicsContext,
+        theme: SwissTheme,
+        frame: CGRect,
+        phase: Double
+    ) {
+        let fadeIn = min(1.0, phase * 5.0)
+        let fadeOut = phase > 0.78 ? max(0.0, (1.0 - phase) / 0.22) : 1.0
+        let alpha = fadeIn * fadeOut
+        guard alpha > 0.01 else { return }
+
+        let fillProgress = min(1.0, phase / 0.78)
+        let centers = [
+            CGPoint(x: frame.maxX - 46, y: frame.maxY - 26),
+            CGPoint(x: frame.maxX - 24, y: frame.maxY - 38)
+        ]
+
+        for pt in centers {
+            let outerR: CGFloat = 11
+            let outerRect = CGRect(x: pt.x - outerR, y: pt.y - outerR, width: outerR * 2, height: outerR * 2)
+            context.stroke(
+                Path(ellipseIn: outerRect),
+                with: .color(theme.ink.opacity(alpha * 0.55)),
+                style: StrokeStyle(lineWidth: 1.0)
+            )
+
+            var fillArc = Path()
+            fillArc.addArc(
+                center: pt,
+                radius: outerR,
+                startAngle: .radians(-.pi * 0.5),
+                endAngle: .radians(-.pi * 0.5 + fillProgress * 2.0 * .pi),
+                clockwise: false
+            )
+            context.stroke(
+                fillArc,
+                with: .color(theme.ink.opacity(alpha)),
+                style: StrokeStyle(lineWidth: 2.0, lineCap: .butt)
+            )
+
+            let innerR: CGFloat = 3.5
+            let innerRect = CGRect(x: pt.x - innerR, y: pt.y - innerR, width: innerR * 2, height: innerR * 2)
+            context.fill(Path(ellipseIn: innerRect), with: .color(theme.ink.opacity(alpha * 0.85)))
+        }
     }
 
     private func clamp01(_ value: Double) -> Double {

@@ -4,47 +4,44 @@ struct GridView: View {
     let engine: PuzzleEngine
     var onOpenPairing: (() -> Void)? = nil
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var localHoveredID: String?
-    @State private var beaconPulseTimestamp: Date?
-
-    private let coopNodeRadius: CGFloat = 35
-    private let soloNodeRadius: CGFloat = 23
-    private let coopHitRadius: CGFloat = 54
-    private let soloHitRadius: CGFloat = 40
-    private let beaconHitRadius: CGFloat = 46
+    @State private var lockedSpikeTimestamp: Date?
 
     var body: some View {
+        let theme = SwissTheme(colorScheme: colorScheme)
         let coopPuzzles = PuzzleRegistry.coopPuzzles
         let soloPuzzles = PuzzleRegistry.soloPuzzles
 
         GeometryReader { proxy in
-            let size = proxy.size
-            let coopCenters = coopNodeCenters(in: size, count: coopPuzzles.count)
-            let soloCenters = soloNodeCenters(in: size, count: soloPuzzles.count)
-            let beaconCenter = pairingBeaconCenter(in: size)
+            let layout = GridLayout(
+                size: proxy.size,
+                coopCount: coopPuzzles.count,
+                soloCount: soloPuzzles.count
+            )
 
             TimelineView(.animation) { timeline in
                 let now = timeline.date
                 let time = now.timeIntervalSinceReferenceDate
-                let beaconPulsePhase = pulsePhase(now: now)
+                let spikeStrength = lockedSpikeStrength(now: now)
 
-                Canvas { context, canvasSize in
-                    // Faint geometric constellation tether lines between co-op nodes
-                    drawConstellationLinks(
-                        context: &context,
-                        centers: coopCenters,
-                        isConnected: engine.connectionState == .connected || engine.isSimulatorOverrideEnabled
+                Canvas { context, _ in
+                    // Background drafting grid & outer frame
+                    theme.drawDraftingGrid(context: &context, rect: layout.outerFrame, step: 24)
+                    context.stroke(
+                        Path(layout.outerFrame),
+                        with: .color(theme.cellBorder),
+                        style: StrokeStyle(lineWidth: 1.0)
                     )
+                    theme.drawRegistrationCrosshairs(context: &context, rect: layout.outerFrame, arm: 7)
 
-                    // Primary 2-player co-op constellation
-                    for (index, puzzle) in coopPuzzles.enumerated() where index < coopCenters.count {
-                        let center = coopCenters[index]
-                        drawNode(
+                    // Upper section: 2-Player Co-op wide stacked cells
+                    for (index, puzzle) in coopPuzzles.enumerated() where index < layout.coopRects.count {
+                        drawCoopCell(
                             context: &context,
+                            theme: theme,
                             puzzle: puzzle,
-                            index: index,
-                            center: center,
-                            baseRadius: coopNodeRadius,
+                            rect: layout.coopRects[index],
                             time: time,
                             isSolved: engine.solvedIDs.contains(puzzle.id),
                             isPlayable: engine.canPlay(puzzle),
@@ -53,44 +50,39 @@ struct GridView: View {
                         )
                     }
 
-                    // Secondary 1-player solo cluster
-                    for (index, puzzle) in soloPuzzles.enumerated() where index < soloCenters.count {
-                        let center = soloCenters[index]
-                        drawNode(
+                    // Middle-lower row: 1-Player Solo square cells
+                    for (index, puzzle) in soloPuzzles.enumerated() where index < layout.soloRects.count {
+                        drawSoloCell(
                             context: &context,
+                            theme: theme,
                             puzzle: puzzle,
-                            index: index,
-                            center: center,
-                            baseRadius: soloNodeRadius,
-                            time: time,
+                            rect: layout.soloRects[index],
                             isSolved: engine.solvedIDs.contains(puzzle.id),
                             isPlayable: engine.canPlay(puzzle),
-                            isPartnerHovering: false,
                             isLocalHovering: localHoveredID == puzzle.id
                         )
                     }
 
-                    // Ambient pairing beacon at bottom edge
-                    drawPairingBeacon(
+                    // Bottom strip: Live Seismograph Pairing Bar
+                    drawSeismographStrip(
                         context: &context,
-                        size: canvasSize,
-                        center: beaconCenter,
+                        theme: theme,
+                        rect: layout.seismographRect,
                         state: engine.connectionState,
                         time: time,
-                        pulsePhase: beaconPulsePhase
+                        spikeStrength: spikeStrength
                     )
                 }
-                .background(Color.black)
+                .background(theme.background)
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0, coordinateSpace: .local)
                         .onChanged { value in
                             let hit = hitPuzzle(
                                 at: value.location,
+                                layout: layout,
                                 coopPuzzles: coopPuzzles,
-                                coopCenters: coopCenters,
-                                soloPuzzles: soloPuzzles,
-                                soloCenters: soloCenters
+                                soloPuzzles: soloPuzzles
                             )
                             let nextID = hit.flatMap { engine.canPlay($0) ? $0.id : nil }
                             if localHoveredID != nextID {
@@ -106,433 +98,392 @@ struct GridView: View {
                             localHoveredID = nil
                             engine.hoverPuzzle(nil)
 
-                            // Check pairing beacon tap first
-                            if hypot(value.location.x - beaconCenter.x, value.location.y - beaconCenter.y) <= beaconHitRadius {
+                            if layout.seismographRect.contains(value.location) {
                                 onOpenPairing?()
                                 return
                             }
 
                             if let puzzle = hitPuzzle(
                                 at: value.location,
+                                layout: layout,
                                 coopPuzzles: coopPuzzles,
-                                coopCenters: coopCenters,
-                                soloPuzzles: soloPuzzles,
-                                soloCenters: soloCenters
+                                soloPuzzles: soloPuzzles
                             ) {
                                 if engine.canPlay(puzzle) {
                                     engine.enterPuzzle(puzzle.id)
                                 } else if puzzle.mode == .coop {
                                     engine.triggerLockedFeedback()
-                                    beaconPulseTimestamp = Date()
+                                    lockedSpikeTimestamp = Date()
                                 }
                             }
                         }
                 )
             }
         }
-        .background(Color.black)
+        .background(theme.background)
         .ignoresSafeArea()
     }
 
-    // MARK: - Layout & Hit Testing
+    // MARK: - Layout Engine
 
-    private func coopNodeCenters(in size: CGSize, count: Int) -> [CGPoint] {
-        guard count > 0 else { return [] }
+    private struct GridLayout {
+        let outerFrame: CGRect
+        let coopRects: [CGRect]
+        let soloRects: [CGRect]
+        let seismographRect: CGRect
 
-        let centerX = size.width * 0.5
-        let constellationCenterY = size.height * 0.37
+        init(size: CGSize, coopCount: Int, soloCount: Int) {
+            let sideMargin: CGFloat = 20
+            let topMargin: CGFloat = max(48, size.height * 0.065)
+            let bottomMargin: CGFloat = max(32, size.height * 0.045)
+            let gap: CGFloat = 12
 
-        if count == 3 {
-            let spreadX = min(size.width * 0.27, 108)
-            let spreadY = min(size.height * 0.115, 96)
-            return [
-                CGPoint(x: centerX, y: constellationCenterY - spreadY),
-                CGPoint(x: centerX - spreadX, y: constellationCenterY + spreadY * 0.85),
-                CGPoint(x: centerX + spreadX, y: constellationCenterY + spreadY * 0.85)
-            ]
+            let frameWidth = max(0, size.width - sideMargin * 2)
+            let frameHeight = max(0, size.height - topMargin - bottomMargin)
+            let outer = CGRect(x: sideMargin, y: topMargin, width: frameWidth, height: frameHeight)
+            self.outerFrame = outer
+
+            let inner = outer.insetBy(dx: 12, dy: 12)
+            let seismoHeight: CGFloat = min(74, max(56, inner.height * 0.105))
+            let soloCellSize: CGFloat = soloCount > 0
+                ? min((inner.width - gap * CGFloat(max(soloCount - 1, 0))) / CGFloat(soloCount), inner.height * 0.175)
+                : 0
+
+            let sectionGap: CGFloat = 16
+            let coopTotalHeight = max(
+                0,
+                inner.height - seismoHeight - soloCellSize - sectionGap * 2
+            )
+
+            // Upper 2-player co-op wide stacked cells
+            var coops: [CGRect] = []
+            if coopCount > 0 {
+                let rowHeight = max(0, (coopTotalHeight - gap * CGFloat(coopCount - 1)) / CGFloat(coopCount))
+                for idx in 0..<coopCount {
+                    let y = inner.minY + CGFloat(idx) * (rowHeight + gap)
+                    coops.append(CGRect(x: inner.minX, y: y, width: inner.width, height: rowHeight))
+                }
+            }
+            self.coopRects = coops
+
+            // Middle-lower 1-player solo compact horizontal row
+            var solos: [CGRect] = []
+            let soloY = inner.minY + coopTotalHeight + sectionGap
+            if soloCount > 0 {
+                let totalSoloWidth = soloCellSize * CGFloat(soloCount) + gap * CGFloat(soloCount - 1)
+                let startX = inner.midX - totalSoloWidth * 0.5
+                for idx in 0..<soloCount {
+                    let x = startX + CGFloat(idx) * (soloCellSize + gap)
+                    solos.append(CGRect(x: x, y: soloY, width: soloCellSize, height: soloCellSize))
+                }
+            }
+            self.soloRects = solos
+
+            // Bottom full-width live seismograph strip
+            let seismoY = inner.maxY - seismoHeight
+            self.seismographRect = CGRect(x: inner.minX, y: seismoY, width: inner.width, height: seismoHeight)
         }
-
-        let columns = min(2, count)
-        let rows = Int(ceil(Double(count) / Double(columns)))
-        let colSpacing = min(size.width * 0.36, 146)
-        let rowSpacing = min(size.height * 0.15, 124)
-        let totalHeight = rowSpacing * CGFloat(max(rows - 1, 0))
-        let startY = constellationCenterY - totalHeight * 0.5
-
-        return (0..<count).map { index in
-            let row = index / columns
-            let col = index % columns
-            let isLastOddRow = (row == rows - 1) && (count % columns == 1)
-            let x: CGFloat = isLastOddRow
-                ? centerX
-                : centerX + (col == 0 ? -colSpacing * 0.5 : colSpacing * 0.5)
-            return CGPoint(x: x, y: startY + CGFloat(row) * rowSpacing)
-        }
-    }
-
-    private func soloNodeCenters(in size: CGSize, count: Int) -> [CGPoint] {
-        guard count > 0 else { return [] }
-
-        let centerX = size.width * 0.5
-        let clusterY = size.height * 0.72
-        let spacing = min(size.width * 0.25, 92)
-        let totalWidth = spacing * CGFloat(max(count - 1, 0))
-        let startX = centerX - totalWidth * 0.5
-
-        return (0..<count).map { index in
-            CGPoint(x: startX + CGFloat(index) * spacing, y: clusterY)
-        }
-    }
-
-    private func pairingBeaconCenter(in size: CGSize) -> CGPoint {
-        CGPoint(x: size.width * 0.5, y: size.height * 0.89)
     }
 
     private func hitPuzzle(
         at point: CGPoint,
+        layout: GridLayout,
         coopPuzzles: [any CoopPuzzle],
-        coopCenters: [CGPoint],
-        soloPuzzles: [any CoopPuzzle],
-        soloCenters: [CGPoint]
+        soloPuzzles: [any CoopPuzzle]
     ) -> (any CoopPuzzle)? {
-        for (index, puzzle) in coopPuzzles.enumerated() where index < coopCenters.count {
-            let center = coopCenters[index]
-            if hypot(point.x - center.x, point.y - center.y) <= coopHitRadius {
+        for (index, puzzle) in coopPuzzles.enumerated() where index < layout.coopRects.count {
+            if layout.coopRects[index].contains(point) {
                 return puzzle
             }
         }
-        for (index, puzzle) in soloPuzzles.enumerated() where index < soloCenters.count {
-            let center = soloCenters[index]
-            if hypot(point.x - center.x, point.y - center.y) <= soloHitRadius {
+        for (index, puzzle) in soloPuzzles.enumerated() where index < layout.soloRects.count {
+            if layout.soloRects[index].contains(point) {
                 return puzzle
             }
         }
         return nil
     }
 
-    private func pulsePhase(now: Date) -> Double? {
-        guard let beaconPulseTimestamp else { return nil }
-        let elapsed = now.timeIntervalSince(beaconPulseTimestamp)
-        guard elapsed >= 0, elapsed <= 0.9 else { return nil }
-        return elapsed / 0.9
+    private func lockedSpikeStrength(now: Date) -> Double {
+        guard let lockedSpikeTimestamp else { return 0.0 }
+        let elapsed = now.timeIntervalSince(lockedSpikeTimestamp)
+        guard elapsed >= 0, elapsed <= 0.75 else { return 0.0 }
+        return pow(1.0 - elapsed / 0.75, 2.0)
     }
 
-    // MARK: - Vector Rendering
+    // MARK: - Cell Renderers
 
-    private func drawConstellationLinks(
+    private func drawCoopCell(
         context: inout GraphicsContext,
-        centers: [CGPoint],
-        isConnected: Bool
-    ) {
-        guard centers.count >= 2 else { return }
-        var lines = Path()
-        for i in 0..<centers.count {
-            let next = (i + 1) % centers.count
-            lines.move(to: centers[i])
-            lines.addLine(to: centers[next])
-        }
-        context.stroke(
-            lines,
-            with: .color(Color.white.opacity(isConnected ? 0.10 : 0.04)),
-            style: StrokeStyle(lineWidth: 1.0, dash: [3, 6])
-        )
-    }
-
-    private func drawNode(
-        context: inout GraphicsContext,
+        theme: SwissTheme,
         puzzle: any CoopPuzzle,
-        index: Int,
-        center: CGPoint,
-        baseRadius: CGFloat,
+        rect: CGRect,
         time: TimeInterval,
         isSolved: Bool,
         isPlayable: Bool,
         isPartnerHovering: Bool,
         isLocalHovering: Bool
     ) {
-        let baseOpacity: Double = isPlayable ? 1.0 : 0.24
-        let accent = puzzle.accentColor
-        let scale: CGFloat = isLocalHovering ? 1.08 : 1.0
-        let radius = baseRadius * scale
+        let accent = SwissTheme.accent(for: puzzle.id, fallback: puzzle.accentColor)
+        let center = CGPoint(x: rect.midX, y: rect.midY)
 
-        // Partner hover expanding halo pulse (co-op)
-        if isPartnerHovering && isPlayable {
-            for ring in 0..<2 {
-                let raw = (time * 0.85 + Double(ring) * 0.5).truncatingRemainder(dividingBy: 1.0)
-                let phase = raw < 0 ? raw + 1.0 : raw
-                let haloRadius = radius + CGFloat(phase) * 34.0
-                let alpha = (1.0 - phase) * 0.65
-                let haloPath = nodePath(for: puzzle.id, index: index, center: center, radius: haloRadius)
-                context.stroke(
-                    haloPath,
-                    with: .color(accent.opacity(alpha)),
-                    style: StrokeStyle(lineWidth: 2.0 * CGFloat(1.0 - phase * 0.5), lineJoin: .round)
-                )
-            }
-        }
-
-        // Solved radial bloom glow
-        if isSolved {
-            let pulse = 0.5 + 0.5 * sin(time * 2.0 + Double(index) * 1.1)
-            let glowRadius = radius * CGFloat(2.05 + pulse * 0.22)
-            let glowRect = CGRect(
-                x: center.x - glowRadius,
-                y: center.y - glowRadius,
-                width: glowRadius * 2,
-                height: glowRadius * 2
-            )
-            let gradient = Gradient(stops: [
-                .init(color: accent.opacity(0.42 * baseOpacity), location: 0.0),
-                .init(color: accent.opacity(0.12 * baseOpacity), location: 0.55),
-                .init(color: accent.opacity(0.0), location: 1.0)
-            ])
-            context.fill(
-                Path(ellipseIn: glowRect),
-                with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: glowRadius)
-            )
-        }
-
-        // Local hover soft ring
+        // Cell background fill (subtle paper contrast on local press)
         if isLocalHovering && isPlayable {
-            let localPath = nodePath(for: puzzle.id, index: index, center: center, radius: radius + 7)
+            context.fill(Path(rect), with: .color(theme.ink.opacity(0.05)))
+        } else {
+            context.fill(Path(rect), with: .color(theme.background))
+        }
+
+        // Diagonal drafting hatch when locked / disconnected
+        if !isPlayable {
+            theme.drawDiagonalHatch(context: &context, rect: rect, spacing: 11)
+        }
+
+        // Internal horizontal & vertical center drafting guide lines
+        var guides = Path()
+        guides.move(to: CGPoint(x: rect.minX, y: center.y))
+        guides.addLine(to: CGPoint(x: rect.maxX, y: center.y))
+        guides.move(to: CGPoint(x: center.x, y: rect.minY))
+        guides.addLine(to: CGPoint(x: center.x, y: rect.maxY))
+        context.stroke(guides, with: .color(theme.hairline), style: StrokeStyle(lineWidth: 0.75))
+
+        // Crisp 1pt sharp border
+        context.stroke(
+            Path(rect),
+            with: .color(isPlayable ? theme.cellBorder : theme.mutedInk),
+            style: StrokeStyle(lineWidth: isLocalHovering && isPlayable ? 2.0 : 1.0)
+        )
+
+        // Solid corner index square
+        let indexSize: CGFloat = 7
+        let indexRect = CGRect(
+            x: rect.minX + 8,
+            y: rect.minY + 8,
+            width: indexSize,
+            height: indexSize
+        )
+        context.fill(Path(indexRect), with: .color(isPlayable ? accent : accent.opacity(0.35)))
+
+        // Partner hover crisp inner registration frame pulse
+        if isPartnerHovering && isPlayable {
+            let phase = (time * 1.4).truncatingRemainder(dividingBy: 1.0)
+            let inset = CGFloat(3.0 + phase * 6.0)
             context.stroke(
-                localPath,
-                with: .color(accent.opacity(0.45)),
-                style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)
+                Path(rect.insetBy(dx: inset, dy: inset)),
+                with: .color(accent.opacity(1.0 - phase)),
+                style: StrokeStyle(lineWidth: 1.5)
             )
         }
 
-        // Co-op subtle outer dual-ring motif
-        if puzzle.mode == .coop {
-            let outerRingPath = nodePath(for: puzzle.id, index: index, center: center, radius: radius + 5.5)
-            context.stroke(
-                outerRingPath,
-                with: .color(accent.opacity(baseOpacity * (isSolved ? 0.34 : 0.22))),
-                style: StrokeStyle(lineWidth: 1.0, lineJoin: .round)
-            )
+        // Twin interlocking ink circles (2-player motif)
+        let circleRadius = min(rect.height * 0.30, 32)
+        let overlapOffset = circleRadius * 0.56
+        let leftCenter = CGPoint(x: center.x - overlapOffset, y: center.y)
+        let rightCenter = CGPoint(x: center.x + overlapOffset, y: center.y)
+        let leftCircle = Path(ellipseIn: CGRect(
+            x: leftCenter.x - circleRadius,
+            y: leftCenter.y - circleRadius,
+            width: circleRadius * 2,
+            height: circleRadius * 2
+        ))
+        let rightCircle = Path(ellipseIn: CGRect(
+            x: rightCenter.x - circleRadius,
+            y: rightCenter.y - circleRadius,
+            width: circleRadius * 2,
+            height: circleRadius * 2
+        ))
+
+        // When solved, fill the overlapping vesica/lens region with flat matte Bauhaus accent
+        if isSolved {
+            context.drawLayer { layer in
+                layer.clip(to: leftCircle)
+                layer.fill(rightCircle, with: .color(isPlayable ? accent : accent.opacity(0.45)))
+            }
         }
 
-        let mainPath = nodePath(for: puzzle.id, index: index, center: center, radius: radius)
+        let strokeColor = isPlayable ? theme.ink : theme.mutedInk
+        context.stroke(leftCircle, with: .color(strokeColor), style: StrokeStyle(lineWidth: 1.5))
+        context.stroke(rightCircle, with: .color(strokeColor), style: StrokeStyle(lineWidth: 1.5))
+    }
+
+    private func drawSoloCell(
+        context: inout GraphicsContext,
+        theme: SwissTheme,
+        puzzle: any CoopPuzzle,
+        rect: CGRect,
+        isSolved: Bool,
+        isPlayable: Bool,
+        isLocalHovering: Bool
+    ) {
+        let accent = SwissTheme.accent(for: puzzle.id, fallback: puzzle.accentColor)
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+
+        context.fill(
+            Path(rect),
+            with: .color(isLocalHovering ? theme.ink.opacity(0.06) : theme.background)
+        )
+
+        // Internal subtle crosshair
+        var guides = Path()
+        guides.move(to: CGPoint(x: rect.minX, y: center.y))
+        guides.addLine(to: CGPoint(x: rect.maxX, y: center.y))
+        guides.move(to: CGPoint(x: center.x, y: rect.minY))
+        guides.addLine(to: CGPoint(x: center.x, y: rect.maxY))
+        context.stroke(guides, with: .color(theme.hairline), style: StrokeStyle(lineWidth: 0.5))
+
+        // 1pt sharp border
+        context.stroke(
+            Path(rect),
+            with: .color(isPlayable ? theme.cellBorder : theme.mutedInk),
+            style: StrokeStyle(lineWidth: isLocalHovering ? 2.0 : 1.0)
+        )
+
+        // Small solid corner index square
+        let indexSize: CGFloat = 5.5
+        context.fill(
+            Path(CGRect(x: rect.minX + 6, y: rect.minY + 6, width: indexSize, height: indexSize)),
+            with: .color(accent)
+        )
+
+        // Single Bauhaus glyph (square, circle, diamond)
+        let glyphRadius = min(rect.width, rect.height) * 0.24
+        let glyphPath = soloGlyphPath(for: puzzle.id, center: center, radius: glyphRadius)
 
         if isSolved {
-            context.fill(mainPath, with: .color(accent.opacity(baseOpacity)))
-            drawModeMotif(
-                context: &context,
-                mode: puzzle.mode,
-                center: center,
-                radius: radius,
-                color: Color.white.opacity(0.36 * baseOpacity)
-            )
+            context.fill(glyphPath, with: .color(accent))
+            context.stroke(glyphPath, with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.25, lineJoin: .miter))
         } else {
-            let breath = isPlayable ? (0.86 + 0.14 * sin(time * 1.6 + Double(index))) : 1.0
-            let lineWidth: CGFloat = puzzle.mode == .coop
-                ? (isLocalHovering ? 3.2 : 2.5)
-                : (isLocalHovering ? 2.6 : 2.0)
-
-            context.stroke(
-                mainPath,
-                with: .color(accent.opacity(baseOpacity * breath)),
-                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-            )
-
-            drawModeMotif(
-                context: &context,
-                mode: puzzle.mode,
-                center: center,
-                radius: radius,
-                color: accent.opacity(baseOpacity * 0.55)
-            )
+            context.stroke(glyphPath, with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.6, lineJoin: .miter))
         }
     }
 
-    /// Draws twin dots for 2-player co-op nodes and a single center dot for 1-player solo nodes.
-    private func drawModeMotif(
-        context: inout GraphicsContext,
-        mode: PuzzleMode,
-        center: CGPoint,
-        radius: CGFloat,
-        color: Color
-    ) {
-        switch mode {
-        case .coop:
-            let dotRadius: CGFloat = max(2.2, radius * 0.085)
-            let offset: CGFloat = radius * 0.22
-            for sign in [-1.0, 1.0] {
-                let pt = CGPoint(x: center.x + CGFloat(sign) * offset, y: center.y)
-                let rect = CGRect(x: pt.x - dotRadius, y: pt.y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
-                context.fill(Path(ellipseIn: rect), with: .color(color))
-            }
-        case .solo:
-            let dotRadius: CGFloat = max(2.0, radius * 0.11)
-            let rect = CGRect(x: center.x - dotRadius, y: center.y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
-            context.fill(Path(ellipseIn: rect), with: .color(color))
-        }
-    }
-
-    private func drawPairingBeacon(
-        context: inout GraphicsContext,
-        size: CGSize,
-        center: CGPoint,
-        state: ConnectionState,
-        time: TimeInterval,
-        pulsePhase: Double?
-    ) {
-        // Locked co-op tap feedback ripple
-        if let pulsePhase {
-            let eased = 1.0 - pow(1.0 - pulsePhase, 2.2)
-            let rippleRadius = CGFloat(10.0 + eased * 72.0)
-            let alpha = (1.0 - pulsePhase) * 0.85
-            let rect = CGRect(
-                x: center.x - rippleRadius,
-                y: center.y - rippleRadius,
-                width: rippleRadius * 2,
-                height: rippleRadius * 2
-            )
-            context.stroke(
-                Path(ellipseIn: rect),
-                with: .color(Color.white.opacity(alpha)),
-                style: StrokeStyle(lineWidth: CGFloat(2.4 - pulsePhase * 1.4))
-            )
-        }
-
-        switch state {
-        case .idle, .searching:
-            let wave = 0.5 + 0.5 * sin(time * 2.0)
-            let dotRadius = CGFloat(4.2 + wave * 2.2)
-            let haloRadius = dotRadius * CGFloat(3.0 + wave * 1.1)
-
-            let haloRect = CGRect(
-                x: center.x - haloRadius,
-                y: center.y - haloRadius,
-                width: haloRadius * 2,
-                height: haloRadius * 2
-            )
-            let gradient = Gradient(stops: [
-                .init(color: Color.white.opacity(0.26), location: 0.0),
-                .init(color: Color.white.opacity(0.0), location: 1.0)
-            ])
-            context.fill(
-                Path(ellipseIn: haloRect),
-                with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: haloRadius)
-            )
-
-            let dotRect = CGRect(
-                x: center.x - dotRadius,
-                y: center.y - dotRadius,
-                width: dotRadius * 2,
-                height: dotRadius * 2
-            )
-            context.fill(Path(ellipseIn: dotRect), with: .color(Color.white.opacity(0.55 + wave * 0.4)))
-
-        case .peerDetected, .connecting:
-            let ringCount = state == .connecting ? 3 : 2
-            let speed = state == .connecting ? 0.85 : 0.55
-            let maxArcRadius = min(size.width * 0.34, 128)
-            for ring in 0..<ringCount {
-                let raw = (time * speed + Double(ring) / Double(ringCount)).truncatingRemainder(dividingBy: 1.0)
-                let phase = raw < 0 ? raw + 1.0 : raw
-                let radius = CGFloat(8.0) + maxArcRadius * CGFloat(1.0 - pow(1.0 - phase, 2.0))
-                let alpha = (1.0 - phase) * 0.72
-                var arc = Path()
-                arc.addArc(
-                    center: center,
-                    radius: radius,
-                    startAngle: .radians(-.pi * 0.85),
-                    endAngle: .radians(-.pi * 0.15),
-                    clockwise: false
-                )
-                context.stroke(
-                    arc,
-                    with: .color(Color.white.opacity(alpha)),
-                    style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
-                )
-            }
-
-            let dotRect = CGRect(x: center.x - 5.5, y: center.y - 5.5, width: 11, height: 11)
-            context.fill(Path(ellipseIn: dotRect), with: .color(Color.white.opacity(0.95)))
-
-        case .connected:
-            // Steady twin-dot connected beacon with faint ring
-            let ringRadius: CGFloat = 14
-            let ringRect = CGRect(
-                x: center.x - ringRadius,
-                y: center.y - ringRadius,
-                width: ringRadius * 2,
-                height: ringRadius * 2
-            )
-            context.stroke(
-                Path(ellipseIn: ringRect),
-                with: .color(Color.white.opacity(0.45)),
-                style: StrokeStyle(lineWidth: 1.4)
-            )
-
-            for sign in [-1.0, 1.0] {
-                let pt = CGPoint(x: center.x + CGFloat(sign) * 4.5, y: center.y)
-                let dotRect = CGRect(x: pt.x - 2.6, y: pt.y - 2.6, width: 5.2, height: 5.2)
-                context.fill(Path(ellipseIn: dotRect), with: .color(Color.white))
-            }
-        }
-    }
-
-    private func nodePath(for id: String, index: Int, center: CGPoint, radius: CGFloat) -> Path {
+    private func soloGlyphPath(for id: String, center: CGPoint, radius: CGFloat) -> Path {
         switch id {
-        case "tether", "solo-stillness":
+        case "solo-contrast":
+            return Path(CGRect(
+                x: center.x - radius,
+                y: center.y - radius,
+                width: radius * 2,
+                height: radius * 2
+            ))
+        case "solo-stillness":
             return Path(ellipseIn: CGRect(
                 x: center.x - radius,
                 y: center.y - radius,
                 width: radius * 2,
                 height: radius * 2
             ))
-        case "equivalent-exchange", "solo-contrast":
-            let rect = CGRect(
-                x: center.x - radius * 0.88,
-                y: center.y - radius * 0.88,
-                width: radius * 1.76,
-                height: radius * 1.76
-            )
-            return Path(roundedRect: rect, cornerRadius: radius * 0.26)
-        case "blind-and-loud":
-            var path = Path()
-            path.move(to: CGPoint(x: center.x, y: center.y - radius * 1.05))
-            path.addLine(to: CGPoint(x: center.x + radius * 1.05, y: center.y))
-            path.addLine(to: CGPoint(x: center.x, y: center.y + radius * 1.05))
-            path.addLine(to: CGPoint(x: center.x - radius * 1.05, y: center.y))
-            path.closeSubpath()
-            return path
         case "solo-polarity":
-            // Hexagon for magnetic polarity
-            var path = Path()
-            for step in 0..<6 {
-                let angle = -Double.pi / 2.0 + Double(step) * (Double.pi / 3.0)
-                let pt = CGPoint(
-                    x: center.x + CGFloat(cos(angle)) * radius,
-                    y: center.y + CGFloat(sin(angle)) * radius
-                )
-                if step == 0 {
-                    path.move(to: pt)
-                } else {
-                    path.addLine(to: pt)
-                }
-            }
-            path.closeSubpath()
-            return path
+            var diamond = Path()
+            diamond.move(to: CGPoint(x: center.x, y: center.y - radius * 1.15))
+            diamond.addLine(to: CGPoint(x: center.x + radius * 1.15, y: center.y))
+            diamond.addLine(to: CGPoint(x: center.x, y: center.y + radius * 1.15))
+            diamond.addLine(to: CGPoint(x: center.x - radius * 1.15, y: center.y))
+            diamond.closeSubpath()
+            return diamond
         default:
-            let sides = 5 + (index % 3)
-            var path = Path()
-            for step in 0..<sides {
-                let angle = -Double.pi / 2.0 + Double(step) * (2.0 * Double.pi / Double(sides))
-                let pt = CGPoint(
-                    x: center.x + CGFloat(cos(angle)) * radius,
-                    y: center.y + CGFloat(sin(angle)) * radius
-                )
-                if step == 0 {
-                    path.move(to: pt)
-                } else {
-                    path.addLine(to: pt)
-                }
-            }
-            path.closeSubpath()
-            return path
+            return Path(CGRect(
+                x: center.x - radius,
+                y: center.y - radius,
+                width: radius * 2,
+                height: radius * 2
+            ))
         }
+    }
+
+    // MARK: - Live Seismograph Pairing Strip
+
+    private func drawSeismographStrip(
+        context: inout GraphicsContext,
+        theme: SwissTheme,
+        rect: CGRect,
+        state: ConnectionState,
+        time: TimeInterval,
+        spikeStrength: Double
+    ) {
+        context.fill(Path(rect), with: .color(theme.background))
+        context.stroke(Path(rect), with: .color(theme.cellBorder), style: StrokeStyle(lineWidth: 1.0))
+
+        // Baseline hairline
+        var baseline = Path()
+        baseline.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        baseline.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        context.stroke(baseline, with: .color(theme.hairline), style: StrokeStyle(lineWidth: 0.75))
+
+        // Precision ruler ticks along top and bottom edges
+        var ticks = Path()
+        let tickStep: CGFloat = 12
+        var x = rect.minX + tickStep
+        var idx = 1
+        while x < rect.maxX - 4 {
+            let len: CGFloat = idx.isMultiple(of: 4) ? 6.5 : 3.5
+            ticks.move(to: CGPoint(x: x, y: rect.minY))
+            ticks.addLine(to: CGPoint(x: x, y: rect.minY + len))
+            ticks.move(to: CGPoint(x: x, y: rect.maxY))
+            ticks.addLine(to: CGPoint(x: x, y: rect.maxY - len))
+            x += tickStep
+            idx += 1
+        }
+        context.stroke(ticks, with: .color(theme.mutedInk), style: StrokeStyle(lineWidth: 0.75))
+
+        // Live seismograph waveform
+        let baseAmplitude: Double
+        let freq: Double
+        let speed: Double
+        let waveColor: Color
+        switch state {
+        case .idle, .searching:
+            baseAmplitude = 0.14
+            freq = 0.045
+            speed = 2.4
+            waveColor = spikeStrength > 0.05 ? SwissTheme.vermilion : theme.ink
+        case .peerDetected:
+            baseAmplitude = 0.34
+            freq = 0.08
+            speed = 4.5
+            waveColor = SwissTheme.ochre
+        case .connecting:
+            baseAmplitude = 0.54
+            freq = 0.13
+            speed = 7.5
+            waveColor = SwissTheme.cobalt
+        case .connected:
+            baseAmplitude = 0.42
+            freq = 0.06
+            speed = 3.2
+            waveColor = SwissTheme.pine
+        }
+
+        let maxAmp = Double(rect.height * 0.34)
+        let samples = max(48, Int(rect.width / 2.5))
+        var wave = Path()
+
+        for step in 0...samples {
+            let t = Double(step) / Double(samples)
+            let px = rect.minX + CGFloat(t) * rect.width
+            // Window taper near strip edges
+            let envelope = sin(t * .pi)
+            let primary = sin(Double(px) * freq - time * speed)
+            let harmonic = 0.35 * sin(Double(px) * freq * 2.3 + time * speed * 1.4)
+
+            // Sharp damped shock spike in the middle when user taps a locked co-op cell
+            let distFromCenter = abs(t - 0.5) * 4.5
+            let spike = spikeStrength * exp(-distFromCenter * distFromCenter) * sin(Double(px) * 0.35 - time * 24.0)
+
+            let combined = (primary + harmonic) * baseAmplitude + spike * 0.95
+            let py = rect.midY + CGFloat(combined * maxAmp * envelope)
+
+            if step == 0 {
+                wave.move(to: CGPoint(x: px, y: py))
+            } else {
+                wave.addLine(to: CGPoint(x: px, y: py))
+            }
+        }
+
+        context.stroke(
+            wave,
+            with: .color(waveColor),
+            style: StrokeStyle(lineWidth: 1.5, lineCap: .butt, lineJoin: .miter)
+        )
     }
 }

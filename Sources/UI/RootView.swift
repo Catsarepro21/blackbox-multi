@@ -3,6 +3,7 @@ import SwiftUI
 struct RootView: View {
     let engine: PuzzleEngine
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showPairingOverlay = false
 
     #if DEBUG
@@ -10,6 +11,9 @@ struct RootView: View {
     #endif
 
     private var routeKey: String {
+        if !engine.isOnboarded {
+            return "onboarding"
+        }
         if let puzzle = engine.activePuzzle {
             return "puzzle:\(puzzle.id)"
         }
@@ -20,11 +24,16 @@ struct RootView: View {
     }
 
     var body: some View {
+        let theme = SwissTheme(colorScheme: colorScheme)
+
         ZStack {
-            Color.black
+            theme.background
                 .ignoresSafeArea()
 
-            if let puzzle = engine.activePuzzle {
+            if !engine.isOnboarded {
+                OnboardingView(engine: engine)
+                    .transition(.opacity)
+            } else if let puzzle = engine.activePuzzle {
                 PuzzleCanvasView(engine: engine, puzzle: puzzle)
                     .transition(.opacity)
             } else if showPairingOverlay {
@@ -39,7 +48,7 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.4), value: routeKey)
+        .animation(.easeInOut(duration: 0.35), value: routeKey)
         .onAppear {
             engine.startPairing()
         }

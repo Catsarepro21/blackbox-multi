@@ -126,6 +126,11 @@ struct SimulatorHarnessView: View {
             }
             .foregroundStyle(Color(red: 0.18, green: 0.92, blue: 0.68))
 
+            Button("Reset Onboarding", role: .destructive) {
+                engine.resetOnboarding()
+                isPresented = false
+            }
+
             Button("Reset Solved Progress", role: .destructive) {
                 engine.resetSolvedProgress()
             }

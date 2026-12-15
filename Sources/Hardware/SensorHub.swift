@@ -472,6 +472,9 @@ final class SensorHub {
 
     private func startScreenAndVolume() {
         let audioSession = AVAudioSession.sharedInstance()
+        if !activeCapabilities.contains(.microphone) {
+            try? audioSession.setCategory(.ambient, options: [.mixWithOthers])
+        }
         try? audioSession.setActive(true)
 
         refreshScreenAndVolume()
@@ -506,6 +509,9 @@ final class SensorHub {
         }
         volumeObservation?.invalidate()
         volumeObservation = nil
+        if !activeCapabilities.contains(.microphone) {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     // MARK: - System Events

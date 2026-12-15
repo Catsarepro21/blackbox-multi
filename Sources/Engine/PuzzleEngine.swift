@@ -20,6 +20,8 @@ final class PuzzleEngine {
     var isSolved: Bool = false
     var isOccluded: Bool = false
     var solvedIDs: Set<String> = []
+    var isOnboarded: Bool = false
+    var hasShownExitHint: Bool = false
 
     var partnerHoveredPuzzleID: String? = nil
     var localHoveredPuzzleID: String? = nil
@@ -73,7 +75,9 @@ final class PuzzleEngine {
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     @ObservationIgnored private var lastTickDate: Date?
 
-    private static let solvedIDsKey = "blackbox_multi_solved_ids"
+    static let solvedIDsKey = "blackbox_multi_solved_ids"
+    static let onboardedKey = "blackbox_multi_onboarded"
+    static let exitHintShownKey = "blackbox_multi_exit_hint_shown"
     private static let tickIntervalNanoseconds: UInt64 = 66_666_667 // ~15 Hz
 
     // MARK: - Init
@@ -95,6 +99,8 @@ final class PuzzleEngine {
         if let saved = userDefaults.stringArray(forKey: Self.solvedIDsKey) {
             self.solvedIDs = Set(saved)
         }
+        self.isOnboarded = userDefaults.bool(forKey: Self.onboardedKey)
+        self.hasShownExitHint = userDefaults.bool(forKey: Self.exitHintShownKey)
 
         configureCallbacks()
     }
@@ -132,6 +138,42 @@ final class PuzzleEngine {
 
     func triggerLockedFeedback() {
         hapticEngine.playLockedThud()
+    }
+
+    // MARK: - Onboarding & Exit Hint
+
+    func beginOnboardingMotion() {
+        sensorHub.activate(.motion)
+        hapticEngine.prepare()
+    }
+
+    func endOnboardingMotion() {
+        sensorHub.deactivate(.motion)
+        hapticEngine.stopContinuous()
+    }
+
+    func updateOnboardingHaptic(_ progress: Double) {
+        hapticEngine.updateProgress(progress)
+    }
+
+    func completeOnboarding() {
+        isOnboarded = true
+        userDefaults.set(true, forKey: Self.onboardedKey)
+        sensorHub.deactivate(.motion)
+        hapticEngine.playSolveSnap()
+    }
+
+    func resetOnboarding() {
+        isOnboarded = false
+        hasShownExitHint = false
+        userDefaults.removeObject(forKey: Self.onboardedKey)
+        userDefaults.removeObject(forKey: Self.exitHintShownKey)
+    }
+
+    func markExitHintShown() {
+        guard !hasShownExitHint else { return }
+        hasShownExitHint = true
+        userDefaults.set(true, forKey: Self.exitHintShownKey)
     }
 
     func enterPuzzle(_ id: String, broadcast: Bool = true) {
