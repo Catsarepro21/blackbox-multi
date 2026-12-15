@@ -42,17 +42,7 @@ jobs:
       - name: Pick an available iOS Simulator destination
         id: sim
         run: |
-          SIM_UDID=$(xcrun simctl list devices available iPhone --json | python3 -c '
-            import json, sys
-            data = json.load(sys.stdin)
-            for runtime, devs in data.get("devices", {}).items():
-                if "iOS" not in runtime:
-                    continue
-                for d in devs:
-                    if d.get("isAvailable"):
-                        print(d["udid"])
-                        sys.exit(0)
-          ')
+          SIM_UDID=$(xcrun simctl list devices available iPhone --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((dev["udid"] for rt,devs in d.items() if "iOS" in rt for dev in devs if dev.get("isAvailable")), ""))')
           if [ -z "$SIM_UDID" ]; then
             echo "No available iPhone simulator found" >&2
             exit 1
