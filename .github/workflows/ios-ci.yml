@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-and-test:
     name: Build & Test (iOS Simulator)
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 25
 
     steps:
@@ -42,40 +42,43 @@ jobs:
       - name: Pick an available iOS Simulator destination
         id: sim
         run: |
-          SIM_UDID=$(xcrun simctl list devices available iPhone --json \
-            | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-for runtime, devs in data.get("devices", {}).items():
-    if "iOS" not in runtime:
-        continue
-    for d in devs:
-        if d.get("isAvailable"):
-            print(d["udid"])
-            sys.exit(0)
-')
+          SIM_UDID=$(xcrun simctl list devices available iPhone --json | python3 -c '
+            import json, sys
+            data = json.load(sys.stdin)
+            for runtime, devs in data.get("devices", {}).items():
+                if "iOS" not in runtime:
+                    continue
+                for d in devs:
+                    if d.get("isAvailable"):
+                        print(d["udid"])
+                        sys.exit(0)
+          ')
           if [ -z "$SIM_UDID" ]; then
             echo "No available iPhone simulator found" >&2
             exit 1
           fi
+          echo "Selected simulator UDID: $SIM_UDID"
           echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$SIM_UDID" || true
 
       - name: Build & run unit tests (strict concurrency)
         run: |
           set -o pipefail
-          xcodebuild test \
-            -project BlackboxMulti.xcodeproj \
-            -scheme BlackboxMulti \
-            -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build/DerivedData \
-            OTHER_SWIFT_FLAGS="-warnings-as-errors" \
-            | xcbeautify --renderer github-actions || \
-          xcodebuild test \
-            -project BlackboxMulti.xcodeproj \
-            -scheme BlackboxMulti \
-            -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build/DerivedData \
-            OTHER_SWIFT_FLAGS="-warnings-as-errors"
+          if command -v xcbeautify >/dev/null 2>&1; then
+            xcodebuild test \
+              -project BlackboxMulti.xcodeproj \
+              -scheme BlackboxMulti \
+              -sdk iphonesimulator \
+              -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+              -derivedDataPath build/DerivedData \
+              OTHER_SWIFT_FLAGS="-warnings-as-errors" \
+              | xcbeautify --renderer github-actions
+          else
+            xcodebuild test \
+              -project BlackboxMulti.xcodeproj \
+              -scheme BlackboxMulti \
+              -sdk iphonesimulator \
+              -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+              -derivedDataPath build/DerivedData \
+              OTHER_SWIFT_FLAGS="-warnings-as-errors"
+          fi
