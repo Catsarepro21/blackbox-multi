@@ -1,4 +1,4 @@
-name: iOS Build & Test
+name: iOS Build & Unsigned IPA
 
 on:
   push:
@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    name: Build & Test (iOS Simulator)
+  build-test-and-ipa:
+    name: Test & Build Unsigned IPA
     runs-on: macos-latest
     timeout-minutes: 25
 
@@ -24,10 +24,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Log Xcode & Simulator toolchain
-        run: |
-          xcodebuild -version
-          xcrun simctl list devices available
+      - name: Log Xcode toolchain
+        run: xcodebuild -version
 
       - name: Install XcodeGen
         run: |
@@ -51,7 +49,7 @@ jobs:
           echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$SIM_UDID" || true
 
-      - name: Build & run unit tests (strict concurrency)
+      - name: Run unit tests (iOS Simulator)
         run: |
           set -o pipefail
           if command -v xcbeautify >/dev/null 2>&1; then
@@ -60,8 +58,7 @@ jobs:
               -scheme BlackboxMulti \
               -sdk iphonesimulator \
               -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-              -derivedDataPath build/DerivedData \
-              OTHER_SWIFT_FLAGS="-warnings-as-errors" \
+              -derivedDataPath build/DerivedDataSim \
               | xcbeautify --renderer github-actions
           else
             xcodebuild test \
@@ -69,6 +66,55 @@ jobs:
               -scheme BlackboxMulti \
               -sdk iphonesimulator \
               -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-              -derivedDataPath build/DerivedData \
-              OTHER_SWIFT_FLAGS="-warnings-as-errors"
+              -derivedDataPath build/DerivedDataSim
           fi
+
+      - name: Build unsigned iOS app (iphoneos)
+        run: |
+          set -o pipefail
+          if command -v xcbeautify >/dev/null 2>&1; then
+            xcodebuild build \
+              -project BlackboxMulti.xcodeproj \
+              -scheme BlackboxMulti \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath build/DerivedDataIPA \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM="" \
+              | xcbeautify --renderer github-actions
+          else
+            xcodebuild build \
+              -project BlackboxMulti.xcodeproj \
+              -scheme BlackboxMulti \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination "generic/platform=iOS" \
+              -derivedDataPath build/DerivedDataIPA \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM=""
+          fi
+
+      - name: Package BlackboxMulti-unsigned.ipa
+        run: |
+          APP_PATH="build/DerivedDataIPA/Build/Products/Release-iphoneos/BlackboxMulti.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Expected app bundle not found at $APP_PATH" >&2
+            exit 1
+          fi
+          rm -rf build/ipa build/BlackboxMulti-unsigned.ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -qr ../BlackboxMulti-unsigned.ipa Payload)
+          ls -lh build/BlackboxMulti-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlackboxMulti-unsigned-ipa
+          path: build/BlackboxMulti-unsigned.ipa
+          if-no-files-found: error

@@ -40,6 +40,9 @@ targets:
     platform: iOS
     sources:
       - Tests/BlackboxMultiTests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: BlackboxMulti
 
