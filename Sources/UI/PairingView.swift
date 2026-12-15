@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PairingView: View {
     let engine: PuzzleEngine
+    var onDismiss: (() -> Void)? = nil
 
     var body: some View {
         TimelineView(.animation) { timeline in
@@ -41,7 +42,14 @@ struct PairingView: View {
             }
             .background(Color.black)
             .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onDismiss?()
+            }
         }
+        .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) {
+            onDismiss?()
+        })
     }
 
     private func drawBreathingDot(
@@ -101,7 +109,6 @@ struct PairingView: View {
             let rawPhase = (time * speed + phaseOffset).truncatingRemainder(dividingBy: 1.0)
             let phase = rawPhase < 0 ? rawPhase + 1.0 : rawPhase
 
-            // Ease-out expansion so rings sweep dramatically to and past the screen edges
             let eased = 1.0 - pow(1.0 - phase, 2.2)
             let radius = CGFloat(14.0) + maxRadius * CGFloat(eased)
 
@@ -112,7 +119,6 @@ struct PairingView: View {
 
             let lineWidth = CGFloat(2.4 - phase * 1.4)
 
-            // Draw full edge-bleeding ring plus subtle brighter cardinal sonar arcs
             let ringRect = CGRect(
                 x: center.x - radius,
                 y: center.y - radius,

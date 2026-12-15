@@ -120,7 +120,18 @@ final class PuzzleEngine {
     }
 
     func canPlay(_ puzzle: any CoopPuzzle) -> Bool {
-        !puzzle.requiredCapabilities.requiresUWB || supportsUWB || isSimulatorOverrideEnabled
+        let hardwareAvailable = !puzzle.requiredCapabilities.requiresUWB || supportsUWB || isSimulatorOverrideEnabled
+        switch puzzle.mode {
+        case .solo:
+            return hardwareAvailable
+        case .coop:
+            let peerReady = (connectionState == .connected || isSimulatorOverrideEnabled)
+            return peerReady && hardwareAvailable
+        }
+    }
+
+    func triggerLockedFeedback() {
+        hapticEngine.playLockedThud()
     }
 
     func enterPuzzle(_ id: String, broadcast: Bool = true) {
@@ -148,12 +159,13 @@ final class PuzzleEngine {
 
         hapticEngine.prepare()
 
-        if broadcast {
+        if broadcast && puzzle.mode == .coop {
             multipeer.sendSelectPuzzle(id)
         }
     }
 
     func exitPuzzle(broadcast: Bool = true) {
+        let previousMode = activePuzzle?.mode
         activePuzzleID = nil
         progress = 0.0
         closeness = 0.0
@@ -165,7 +177,7 @@ final class PuzzleEngine {
         uwbManager.stopSession()
         hapticEngine.stopContinuous()
 
-        if broadcast {
+        if broadcast && previousMode == .coop {
             multipeer.sendSelectPuzzle(nil)
         }
     }
@@ -186,6 +198,18 @@ final class PuzzleEngine {
             )
         }
 
+        // Solo puzzles evaluate entirely locally without requiring a peer or broadcasting SyncPacket.
+        if let puzzle = activePuzzle, puzzle.mode == .solo {
+            let soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            let evaluation = puzzle.evaluate(
+                alpha: soloTelemetry,
+                beta: soloTelemetry,
+                uwb: effectiveUWBState
+            )
+            applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
+            return
+        }
+
         if connectionState == .connected {
             multipeer.sendTelemetry(localTelemetry)
         }
@@ -200,25 +224,7 @@ final class PuzzleEngine {
                 beta: effectiveBetaTelemetry,
                 uwb: effectiveUWBState
             )
-            let stepResult = holdTimer.step(evaluation: evaluation, deltaTime: deltaTime)
-
-            closeness = evaluation.closeness
-            progress = stepResult.progress
-            isOccluded = evaluation.isOccluded
-
-            let wasSolved = isSolved
-            let nowSolved = wasSolved || stepResult.isSolved
-            isSolved = nowSolved
-
-            if !wasSolved && stepResult.isSolved {
-                solvedIDs.insert(puzzle.id)
-                persistSolvedIDs()
-                hapticEngine.playSolveSnap()
-            } else if stepResult.didEnterOcclusion {
-                hapticEngine.playOcclusionTremor()
-            } else if !nowSolved {
-                hapticEngine.updateProgress(progress)
-            }
+            applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
         }
 
         if connectionState == .connected {
@@ -232,6 +238,32 @@ final class PuzzleEngine {
                 timestamp: Date().timeIntervalSince1970
             )
             multipeer.sendSync(syncPacket)
+        }
+    }
+
+    private func applyEvaluationStep(
+        puzzle: any CoopPuzzle,
+        evaluation: PuzzleEvaluation,
+        deltaTime: TimeInterval
+    ) {
+        let stepResult = holdTimer.step(evaluation: evaluation, deltaTime: deltaTime)
+
+        closeness = evaluation.closeness
+        progress = stepResult.progress
+        isOccluded = evaluation.isOccluded
+
+        let wasSolved = isSolved
+        let nowSolved = wasSolved || stepResult.isSolved
+        isSolved = nowSolved
+
+        if !wasSolved && stepResult.isSolved {
+            solvedIDs.insert(puzzle.id)
+            persistSolvedIDs()
+            hapticEngine.playSolveSnap()
+        } else if stepResult.didEnterOcclusion {
+            hapticEngine.playOcclusionTremor()
+        } else if !nowSolved {
+            hapticEngine.updateProgress(progress)
         }
     }
 

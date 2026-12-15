@@ -101,6 +101,7 @@ final class HoldTimerAndEngineTests: XCTestCase {
             supportsUWB: false,
             startHardwareLoop: false
         )
+        nonUWBEngine.connectionState = .connected
 
         XCTAssertFalse(nonUWBEngine.canPlay(TetherPuzzle()))
         XCTAssertTrue(nonUWBEngine.canPlay(EquivalentExchangePuzzle()))
@@ -111,6 +112,7 @@ final class HoldTimerAndEngineTests: XCTestCase {
             supportsUWB: true,
             startHardwareLoop: false
         )
+        uwbEngine.connectionState = .connected
 
         XCTAssertTrue(uwbEngine.canPlay(TetherPuzzle()))
         XCTAssertTrue(uwbEngine.canPlay(EquivalentExchangePuzzle()))
@@ -132,14 +134,14 @@ final class HoldTimerAndEngineTests: XCTestCase {
             startHardwareLoop: false
         )
 
+        let alpha = TelemetryPacket(isCharging: true, screenBrightness: 0.95)
+        let beta = TelemetryPacket(isLowPowerMode: true, screenBrightness: 0.10)
+        engine.applySimulatorOverride(enabled: true, alpha: alpha, beta: beta, uwb: .empty)
+
         engine.enterPuzzle("equivalent-exchange", broadcast: false)
         XCTAssertEqual(engine.activePuzzleID, "equivalent-exchange")
         XCTAssertFalse(engine.isSolved)
         XCTAssertFalse(engine.isOccluded)
-
-        let alpha = TelemetryPacket(isCharging: true, screenBrightness: 0.95)
-        let beta = TelemetryPacket(isLowPowerMode: true, screenBrightness: 0.10)
-        engine.applySimulatorOverride(enabled: true, alpha: alpha, beta: beta, uwb: .empty)
 
         // EquivalentExchangePuzzle holdDuration is 1.2s; 20 ticks at 15 Hz = 1.333s
         let dt = 1.0 / 15.0
@@ -183,5 +185,80 @@ final class HoldTimerAndEngineTests: XCTestCase {
 
         engine.applySync(SyncPacket(hostHoveredPuzzleID: nil))
         XCTAssertNil(engine.partnerHoveredPuzzleID)
+    }
+
+    @MainActor
+    func testCanPlayAllowsSoloWhileDisconnectedAndBlocksCoopWhileDisconnected() {
+        let suiteName = "com.blackboxmulti.tests.solo-gating.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let engine = PuzzleEngine(
+            userDefaults: defaults,
+            supportsUWB: true,
+            startHardwareLoop: false
+        )
+        engine.connectionState = .searching
+
+        // Solo puzzles are always unlocked offline
+        XCTAssertTrue(engine.canPlay(ContrastSoloPuzzle()))
+        XCTAssertTrue(engine.canPlay(StillnessSoloPuzzle()))
+        XCTAssertTrue(engine.canPlay(PolaritySoloPuzzle()))
+
+        // Co-op puzzles are locked until connected (or simulator override enabled)
+        XCTAssertFalse(engine.canPlay(TetherPuzzle()))
+        XCTAssertFalse(engine.canPlay(EquivalentExchangePuzzle()))
+        XCTAssertFalse(engine.canPlay(BlindAndLoudPuzzle()))
+
+        // Connecting unlocks co-op puzzles
+        engine.connectionState = .connected
+        XCTAssertTrue(engine.canPlay(TetherPuzzle()))
+        XCTAssertTrue(engine.canPlay(EquivalentExchangePuzzle()))
+        XCTAssertTrue(engine.canPlay(BlindAndLoudPuzzle()))
+    }
+
+    @MainActor
+    func testSoloPuzzleSolvesWhileDisconnectedAndPersistsID() {
+        let suiteName = "com.blackboxmulti.tests.solo-solve.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let engine = PuzzleEngine(
+            userDefaults: defaults,
+            supportsUWB: false,
+            startHardwareLoop: false
+        )
+        engine.connectionState = .searching
+        engine.localRole = .beta // Verify solo solves even when localRole is not Host
+
+        engine.enterPuzzle("solo-contrast", broadcast: false)
+        XCTAssertEqual(engine.activePuzzleID, "solo-contrast")
+        XCTAssertFalse(engine.isSolved)
+
+        let soloPacket = TelemetryPacket(screenBrightness: 0.05, outputVolume: 0.95)
+        engine.applySimulatorOverride(enabled: true, alpha: soloPacket)
+
+        // ContrastSoloPuzzle holdDuration is 1.2s; 20 ticks at 15 Hz = 1.333s
+        let dt = 1.0 / 15.0
+        for _ in 0..<20 {
+            engine.tick(deltaTime: dt)
+        }
+
+        XCTAssertTrue(engine.isSolved)
+        XCTAssertEqual(engine.progress, 1.0, accuracy: 1e-6)
+        XCTAssertTrue(engine.solvedIDs.contains("solo-contrast"))
+
+        let reloaded = PuzzleEngine(
+            userDefaults: defaults,
+            supportsUWB: false,
+            startHardwareLoop: false
+        )
+        XCTAssertTrue(reloaded.solvedIDs.contains("solo-contrast"))
     }
 }

@@ -4,16 +4,32 @@ import XCTest
 final class PuzzleEvaluationTests: XCTestCase {
     // MARK: - PuzzleRegistry Tests
 
-    func testPuzzleRegistryResolvesAllThreeVerticalSlicePuzzlesWithoutDuplicates() {
+    func testPuzzleRegistryResolvesAllCoopAndSoloPuzzlesWithoutDuplicates() {
         let allPuzzles = PuzzleRegistry.all
         let ids = allPuzzles.map(\.id)
 
         XCTAssertEqual(Set(ids).count, ids.count, "PuzzleRegistry must not contain duplicate puzzle IDs")
-        XCTAssertEqual(Set(ids), Set(["tether", "equivalent-exchange", "blind-and-loud"]))
+        XCTAssertEqual(
+            Set(ids),
+            Set([
+                "tether",
+                "equivalent-exchange",
+                "blind-and-loud",
+                "solo-contrast",
+                "solo-stillness",
+                "solo-polarity"
+            ])
+        )
 
-        XCTAssertEqual(PuzzleRegistry.puzzle(for: "tether")?.id, "tether")
-        XCTAssertEqual(PuzzleRegistry.puzzle(for: "equivalent-exchange")?.id, "equivalent-exchange")
-        XCTAssertEqual(PuzzleRegistry.puzzle(for: "blind-and-loud")?.id, "blind-and-loud")
+        XCTAssertEqual(PuzzleRegistry.coopPuzzles.map(\.id), ["tether", "equivalent-exchange", "blind-and-loud"])
+        XCTAssertEqual(PuzzleRegistry.soloPuzzles.map(\.id), ["solo-contrast", "solo-stillness", "solo-polarity"])
+
+        XCTAssertEqual(PuzzleRegistry.puzzle(for: "tether")?.mode, .coop)
+        XCTAssertEqual(PuzzleRegistry.puzzle(for: "equivalent-exchange")?.mode, .coop)
+        XCTAssertEqual(PuzzleRegistry.puzzle(for: "blind-and-loud")?.mode, .coop)
+        XCTAssertEqual(PuzzleRegistry.puzzle(for: "solo-contrast")?.mode, .solo)
+        XCTAssertEqual(PuzzleRegistry.puzzle(for: "solo-stillness")?.mode, .solo)
+        XCTAssertEqual(PuzzleRegistry.puzzle(for: "solo-polarity")?.mode, .solo)
         XCTAssertNil(PuzzleRegistry.puzzle(for: "unknown-puzzle"))
     }
 
@@ -342,6 +358,112 @@ final class PuzzleEvaluationTests: XCTestCase {
             XCTAssertFalse(evaluation.isOccluded, "BlindAndLoudPuzzle should not report occlusion")
             XCTAssertGreaterThanOrEqual(evaluation.closeness, 0.0, "Closeness below 0 for case: \(testCase.name)")
             XCTAssertLessThanOrEqual(evaluation.closeness, 1.0, "Closeness above 1 for case: \(testCase.name)")
+        }
+    }
+
+    // MARK: - ContrastSoloPuzzle Tests
+
+    func testContrastSoloPuzzleMetadataAndBoundaries() {
+        let puzzle = ContrastSoloPuzzle()
+        XCTAssertEqual(puzzle.id, "solo-contrast")
+        XCTAssertEqual(puzzle.mode, .solo)
+        XCTAssertEqual(puzzle.holdDuration, 1.2, accuracy: 1e-6)
+        XCTAssertEqual(puzzle.requiredCapabilities, [.screenAndVolume])
+
+        struct Case {
+            let name: String
+            let brightness: Float
+            let volume: Float
+            let expectedMet: Bool
+        }
+
+        let cases: [Case] = [
+            Case(name: "Exact boundaries (brightness 0.10, volume 0.90)", brightness: 0.10, volume: 0.90, expectedMet: true),
+            Case(name: "Zero brightness and full volume", brightness: 0.0, volume: 1.0, expectedMet: true),
+            Case(name: "Brightness just above threshold (0.11)", brightness: 0.11, volume: 0.95, expectedMet: false),
+            Case(name: "Volume just below threshold (0.89)", brightness: 0.05, volume: 0.89, expectedMet: false),
+            Case(name: "Inverted bright screen and silent volume fails", brightness: 1.0, volume: 0.0, expectedMet: false)
+        ]
+
+        for testCase in cases {
+            let packet = TelemetryPacket(screenBrightness: testCase.brightness, outputVolume: testCase.volume)
+            let evaluation = puzzle.evaluate(alpha: packet, beta: packet, uwb: .empty)
+            XCTAssertEqual(evaluation.isConditionMet, testCase.expectedMet, "Failed case: \(testCase.name)")
+            XCTAssertFalse(evaluation.isOccluded)
+            XCTAssertGreaterThanOrEqual(evaluation.closeness, 0.0)
+            XCTAssertLessThanOrEqual(evaluation.closeness, 1.0)
+        }
+    }
+
+    // MARK: - StillnessSoloPuzzle Tests
+
+    func testStillnessSoloPuzzleMetadataAndBoundaries() {
+        let puzzle = StillnessSoloPuzzle()
+        XCTAssertEqual(puzzle.id, "solo-stillness")
+        XCTAssertEqual(puzzle.mode, .solo)
+        XCTAssertEqual(puzzle.holdDuration, 1.8, accuracy: 1e-6)
+        XCTAssertEqual(puzzle.requiredCapabilities, [.proximity, .motion])
+
+        struct Case {
+            let name: String
+            let covered: Bool
+            let gravityZ: Double
+            let accel: Double
+            let expectedMet: Bool
+        }
+
+        let cases: [Case] = [
+            Case(name: "Face-down, covered, dead still", covered: true, gravityZ: 1.0, accel: 0.01, expectedMet: true),
+            Case(name: "Just below acceleration threshold (0.059)", covered: true, gravityZ: 0.65, accel: 0.059, expectedMet: true),
+            Case(name: "At exclusive acceleration limit (0.06)", covered: true, gravityZ: 1.0, accel: 0.06, expectedMet: false),
+            Case(name: "Moving while face-down fails", covered: true, gravityZ: 1.0, accel: 0.25, expectedMet: false),
+            Case(name: "Face-up while covered and still fails", covered: true, gravityZ: -1.0, accel: 0.01, expectedMet: false),
+            Case(name: "Face-down and still but uncovered fails", covered: false, gravityZ: 1.0, accel: 0.01, expectedMet: false)
+        ]
+
+        for testCase in cases {
+            let packet = TelemetryPacket(
+                userAccelerationMagnitude: testCase.accel,
+                gravityZ: testCase.gravityZ,
+                isProximityCovered: testCase.covered
+            )
+            let evaluation = puzzle.evaluate(alpha: packet, beta: packet, uwb: .empty)
+            XCTAssertEqual(evaluation.isConditionMet, testCase.expectedMet, "Failed case: \(testCase.name)")
+            XCTAssertFalse(evaluation.isOccluded)
+            XCTAssertGreaterThanOrEqual(evaluation.closeness, 0.0)
+            XCTAssertLessThanOrEqual(evaluation.closeness, 1.0)
+        }
+    }
+
+    // MARK: - PolaritySoloPuzzle Tests
+
+    func testPolaritySoloPuzzleMetadataAndBoundaries() {
+        let puzzle = PolaritySoloPuzzle()
+        XCTAssertEqual(puzzle.id, "solo-polarity")
+        XCTAssertEqual(puzzle.mode, .solo)
+        XCTAssertEqual(puzzle.holdDuration, 1.2, accuracy: 1e-6)
+        XCTAssertEqual(puzzle.requiredCapabilities, [.magnetometer])
+
+        struct Case {
+            let name: String
+            let microTesla: Double
+            let expectedMet: Bool
+        }
+
+        let cases: [Case] = [
+            Case(name: "Earth baseline (~50 uT) fails", microTesla: 50.0, expectedMet: false),
+            Case(name: "Just below threshold (119.9 uT) fails", microTesla: 119.9, expectedMet: false),
+            Case(name: "Exact threshold (120.0 uT) passes", microTesla: 120.0, expectedMet: true),
+            Case(name: "Strong MagSafe magnet (220 uT) passes", microTesla: 220.0, expectedMet: true)
+        ]
+
+        for testCase in cases {
+            let packet = TelemetryPacket(magneticFieldMicroTesla: testCase.microTesla)
+            let evaluation = puzzle.evaluate(alpha: packet, beta: packet, uwb: .empty)
+            XCTAssertEqual(evaluation.isConditionMet, testCase.expectedMet, "Failed case: \(testCase.name)")
+            XCTAssertFalse(evaluation.isOccluded)
+            XCTAssertGreaterThanOrEqual(evaluation.closeness, 0.0)
+            XCTAssertLessThanOrEqual(evaluation.closeness, 1.0)
         }
     }
 }

@@ -105,6 +105,29 @@ final class HapticEngine {
         }
     }
 
+    func playLockedThud() {
+        guard supportsHaptics else { return }
+        prepare()
+        guard let engine else { return }
+
+        let thud = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.45),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.15)
+            ],
+            relativeTime: 0.0
+        )
+
+        do {
+            let pattern = try CHHapticPattern(events: [thud], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
     func playOcclusionTremor() {
         guard supportsHaptics else { return }
         prepare()

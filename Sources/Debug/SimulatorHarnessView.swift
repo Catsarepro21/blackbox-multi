@@ -111,6 +111,21 @@ struct SimulatorHarnessView: View {
             }
             .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.32))
 
+            Button("Solve Solo Contrast") {
+                applySolveSoloContrastPreset()
+            }
+            .foregroundStyle(.orange)
+
+            Button("Solve Solo Stillness") {
+                applySolveSoloStillnessPreset()
+            }
+            .foregroundStyle(Color(red: 1.0, green: 0.36, blue: 0.32))
+
+            Button("Solve Solo Polarity") {
+                applySolveSoloPolarityPreset()
+            }
+            .foregroundStyle(Color(red: 0.18, green: 0.92, blue: 0.68))
+
             Button("Reset Solved Progress", role: .destructive) {
                 engine.resetSolvedProgress()
             }
@@ -184,6 +199,33 @@ struct SimulatorHarnessView: View {
                 step: 0.05,
                 format: "%.2f rad",
                 tint: .gray
+            )
+
+            sliderRow(
+                title: "Output Volume",
+                value: alphaVolumeBinding,
+                range: 0.0...1.0,
+                step: 0.01,
+                format: "%.2f",
+                tint: .orange
+            )
+
+            sliderRow(
+                title: "User Accel",
+                value: alphaAccelBinding,
+                range: 0.0...0.5,
+                step: 0.01,
+                format: "%.2f G",
+                tint: Color(red: 1.0, green: 0.36, blue: 0.32)
+            )
+
+            sliderRow(
+                title: "Magnetic Field",
+                value: alphaMagnetBinding,
+                range: 0.0...250.0,
+                step: 5.0,
+                format: "%.0f µT",
+                tint: Color(red: 0.18, green: 0.92, blue: 0.68)
             )
         }
     }
@@ -438,6 +480,39 @@ struct SimulatorHarnessView: View {
         )
     }
 
+    private var alphaVolumeBinding: Binding<Double> {
+        Binding(
+            get: { Double(engine.simulatedAlphaTelemetry.outputVolume) },
+            set: { newValue in
+                var alpha = engine.simulatedAlphaTelemetry
+                alpha.outputVolume = Float(newValue)
+                engine.applySimulatorOverride(enabled: true, alpha: alpha)
+            }
+        )
+    }
+
+    private var alphaAccelBinding: Binding<Double> {
+        Binding(
+            get: { engine.simulatedAlphaTelemetry.userAccelerationMagnitude },
+            set: { newValue in
+                var alpha = engine.simulatedAlphaTelemetry
+                alpha.userAccelerationMagnitude = newValue
+                engine.applySimulatorOverride(enabled: true, alpha: alpha)
+            }
+        )
+    }
+
+    private var alphaMagnetBinding: Binding<Double> {
+        Binding(
+            get: { engine.simulatedAlphaTelemetry.magneticFieldMicroTesla },
+            set: { newValue in
+                var alpha = engine.simulatedAlphaTelemetry
+                alpha.magneticFieldMicroTesla = newValue
+                engine.applySimulatorOverride(enabled: true, alpha: alpha)
+            }
+        )
+    }
+
     // MARK: - Presets
 
     private func applySolveTetherPreset() {
@@ -488,6 +563,30 @@ struct SimulatorHarnessView: View {
 
         engine.applySimulatorOverride(enabled: true, alpha: alpha, beta: beta)
         engine.enterPuzzle("blind-and-loud")
+    }
+
+    private func applySolveSoloContrastPreset() {
+        var alpha = engine.simulatedAlphaTelemetry
+        alpha.screenBrightness = 0.05
+        alpha.outputVolume = 0.95
+        engine.applySimulatorOverride(enabled: true, alpha: alpha)
+        engine.enterPuzzle("solo-contrast")
+    }
+
+    private func applySolveSoloStillnessPreset() {
+        var alpha = engine.simulatedAlphaTelemetry
+        alpha.isProximityCovered = true
+        alpha.gravityZ = 1.0
+        alpha.userAccelerationMagnitude = 0.01
+        engine.applySimulatorOverride(enabled: true, alpha: alpha)
+        engine.enterPuzzle("solo-stillness")
+    }
+
+    private func applySolveSoloPolarityPreset() {
+        var alpha = engine.simulatedAlphaTelemetry
+        alpha.magneticFieldMicroTesla = 165.0
+        engine.applySimulatorOverride(enabled: true, alpha: alpha)
+        engine.enterPuzzle("solo-polarity")
     }
 }
 #endif

@@ -2,10 +2,23 @@ import Foundation
 
 enum PuzzleRegistry {
     static let all: [any CoopPuzzle] = [
+        // 2-Player Co-Op Levels
         TetherPuzzle(),
         EquivalentExchangePuzzle(),
-        BlindAndLoudPuzzle()
+        BlindAndLoudPuzzle(),
+        // 1-Player Solo Levels
+        ContrastSoloPuzzle(),
+        StillnessSoloPuzzle(),
+        PolaritySoloPuzzle()
     ]
+
+    static var coopPuzzles: [any CoopPuzzle] {
+        all.filter { $0.mode == .coop }
+    }
+
+    static var soloPuzzles: [any CoopPuzzle] {
+        all.filter { $0.mode == .solo }
+    }
 
     static func puzzle(for id: String) -> (any CoopPuzzle)? {
         all.first { $0.id == id }
