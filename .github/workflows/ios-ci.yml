@@ -1,0 +1,138 @@
+name: iOS Build & Unsigned IPA
+
+on:
+  push:
+    branches:
+      - feat/core-framework
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build Unsigned IPA (Debug)
+    runs-on: macos-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache XcodeGen & DerivedData (iphoneos)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/DerivedDataIPA
+          key: ios-ipa-debug-${{ runner.os }}-${{ hashFiles('project.yml', 'Sources/**/*.swift') }}
+          restore-keys: |
+            ios-ipa-debug-${{ runner.os }}-
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+
+      - name: Generate BlackboxMulti.xcodeproj
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned iOS app (Debug / iphoneos)
+        run: |
+          set -o pipefail
+          CMD=(xcodebuild build
+            -project BlackboxMulti.xcodeproj
+            -scheme BlackboxMulti
+            -configuration Debug
+            -sdk iphoneos
+            -destination "generic/platform=iOS"
+            -derivedDataPath build/DerivedDataIPA
+            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_REQUIRED=NO
+            CODE_SIGN_IDENTITY=""
+            DEVELOPMENT_TEAM="")
+          if command -v xcbeautify >/dev/null 2>&1; then
+            "${CMD[@]}" | xcbeautify --renderer github-actions
+          else
+            "${CMD[@]}"
+          fi
+
+      - name: Package BlackboxMulti-unsigned.ipa
+        run: |
+          APP_PATH="build/DerivedDataIPA/Build/Products/Debug-iphoneos/BlackboxMulti.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Expected app bundle not found at $APP_PATH" >&2
+            exit 1
+          fi
+          rm -rf build/ipa build/BlackboxMulti-unsigned.ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -qr ../BlackboxMulti-unsigned.ipa Payload)
+          ls -lh build/BlackboxMulti-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlackboxMulti-unsigned-ipa
+          path: build/BlackboxMulti-unsigned.ipa
+          if-no-files-found: error
+
+  unit-tests:
+    name: Unit Tests (iOS Simulator)
+    runs-on: macos-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache DerivedData (iphonesimulator)
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/DerivedDataSim
+          key: ios-sim-${{ runner.os }}-${{ hashFiles('project.yml', 'Sources/**/*.swift', 'Tests/**/*.swift') }}
+          restore-keys: |
+            ios-sim-${{ runner.os }}-
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+
+      - name: Generate BlackboxMulti.xcodeproj
+        run: xcodegen generate --spec project.yml
+
+      - name: Pick an available iOS Simulator destination
+        id: sim
+        run: |
+          SIM_UDID=$(xcrun simctl list devices available iPhone --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((dev["udid"] for rt,devs in d.items() if "iOS" in rt for dev in devs if dev.get("isAvailable")), ""))')
+          if [ -z "$SIM_UDID" ]; then
+            echo "No available iPhone simulator found" >&2
+            exit 1
+          fi
+          echo "Selected simulator UDID: $SIM_UDID"
+          echo "udid=$SIM_UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests (single simulator, no cloning)
+        run: |
+          set -o pipefail
+          CMD=(xcodebuild test
+            -project BlackboxMulti.xcodeproj
+            -scheme BlackboxMulti
+            -sdk iphonesimulator
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}"
+            -derivedDataPath build/DerivedDataSim
+            -parallel-testing-enabled NO
+            -maximum-concurrent-test-simulator-destinations 1)
+          if command -v xcbeautify >/dev/null 2>&1; then
+            "${CMD[@]}" | xcbeautify --renderer github-actions
+          else
+            "${CMD[@]}"
+          fi
