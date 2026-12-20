@@ -122,7 +122,7 @@ final class ScreenSnapshotTests: XCTestCase {
                     ForEach(0..<columns, id: \.self) { col in
                         let idx = row * columns + col
                         if idx < puzzles.count {
-                            puzzlePreviewCard(for: puzzles[idx])
+                            self.puzzlePreviewCard(for: puzzles[idx])
                         }
                     }
                 }
