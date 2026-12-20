@@ -13,7 +13,7 @@ struct LevelScreen: View {
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    private var tier: Int { DiscoveryCue.tier(Double(seconds)) }
+    private var tier: Int { OrbitGuidance.tier(seconds: seconds, bonus: engine.guidanceBonus) }
     private var counting: Bool {
         scenePhase == .active && !engine.isSolved && !engine.waitingForPeer &&
         !engine.needsMicrophone && !showHint && engine.sensorNotice == nil && seconds < 120

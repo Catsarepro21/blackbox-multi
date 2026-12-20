@@ -61,6 +61,14 @@ final class SensorHub {
     private var isScreenCaptured = false
     private var isLockedOrBackgrounded = false
 
+    lazy var missingHardware: SensorCapability = {
+        var missing: SensorCapability = []
+        if !motionManager.isDeviceMotionAvailable { missing.insert(.motion) }
+        if !motionManager.isMagnetometerAvailable { missing.insert(.magnetometer) }
+        if !CMAltimeter.isRelativeAltitudeAvailable() { missing.insert(.barometer) }
+        return missing
+    }()
+
     func activate(_ capabilities: SensorCapability) {
         for capability in capabilities.individualCapabilities {
             let previous = referenceCounts[capability.rawValue, default: 0]
@@ -429,6 +437,7 @@ final class SensorHub {
     private func startProximity() {
         UIDevice.current.isProximityMonitoringEnabled = true
         guard UIDevice.current.isProximityMonitoringEnabled else {
+            missingHardware.insert(.proximity)
             onIssue?("The proximity sensor is unavailable on this device.")
             return
         }

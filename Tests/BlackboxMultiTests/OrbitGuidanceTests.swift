@@ -1,0 +1,66 @@
+import XCTest
+@testable import BlackboxMulti
+
+final class OrbitGuidanceTests: XCTestCase {
+    func testExperimentsAccelerateSymbolsButNeverFinalHighlight() {
+        var g = OrbitGuidance()
+        for i in 0...8 {
+            _ = g.sample([Double(i % 2)], stage: 0, closeness: 0, holding: false, dt: 0.1)
+            if i == 3 { XCTAssertEqual(OrbitGuidance.tier(seconds: 8, bonus: g.bonus), 1) }
+        }
+        XCTAssertEqual(OrbitGuidance.tier(seconds: 24, bonus: g.bonus), 2)
+        XCTAssertEqual(OrbitGuidance.tier(seconds: 119, bonus: g.bonus), 2)
+        XCTAssertEqual(OrbitGuidance.tier(seconds: 120, bonus: g.bonus), 3)
+    }
+
+    func testNoiseAndStageChangesDoNotCount() {
+        var g = OrbitGuidance()
+        for i in 0...99 {
+            XCTAssertFalse(g.sample([0.01 * Double(i % 4)], stage: i / 10, closeness: 0.2, holding: false, dt: 0.07))
+        }
+        XCTAssertEqual(g.bonus, 0)
+    }
+
+    func testNearFeedbackRequiresReentryAndCooldown() {
+        var g = OrbitGuidance()
+        func sample(_ x: Double, _ dt: Double = 0.1, holding: Bool = false) -> Bool {
+            g.sample([x], stage: 0, closeness: x, holding: holding, dt: dt)
+        }
+        XCTAssertFalse(sample(0))
+        XCTAssertTrue(sample(0.81))
+        XCTAssertFalse(sample(0.79))
+        XCTAssertFalse(sample(0.82))
+        XCTAssertFalse(sample(0.4))
+        XCTAssertFalse(sample(0.9))
+        XCTAssertFalse(sample(0.3, 3))
+        XCTAssertTrue(sample(0.85))
+        XCTAssertFalse(sample(0.2, 3))
+        XCTAssertFalse(sample(1, holding: true))
+    }
+
+    func testInterruptedRoundRequiresSamePeerRoundAndDeadline() {
+        let id = UUID()
+        let saved = InterruptedRound(puzzle: "orbit", round: id, peer: "A", time: 100)
+        XCTAssertTrue(saved.matches(id, peer: "A", now: 130))
+        XCTAssertFalse(saved.matches(id, peer: "B", now: 101))
+        XCTAssertFalse(saved.matches(UUID(), peer: "A", now: 101))
+        XCTAssertFalse(saved.matches(nil, peer: "A", now: 101))
+        XCTAssertFalse(saved.matches(id, peer: "A", now: 131))
+    }
+
+    func testReadinessRoundTrip() throws {
+        let id = UUID()
+        let data = try JSONEncoder().encode(WireMessage.readiness([.motion, .barometer], id))
+        guard case let .readiness(missing, previous) = try JSONDecoder().decode(WireMessage.self, from: data)
+        else { return XCTFail("Wrong message") }
+        XCTAssertEqual(previous, id)
+        XCTAssertEqual(missing, [.motion, .barometer])
+    }
+
+    @MainActor func testShortPCMChime() {
+        let data = OrbitTone.wave(stage: 0)
+        XCTAssertEqual(data.count, 44 + 8820 * 2)
+        XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "RIFF")
+        XCTAssertNotEqual(data, OrbitTone.wave(stage: 1))
+    }
+}
