@@ -2,6 +2,8 @@ import Foundation
 
 struct SyncPacket: Codable, Equatable, Sendable {
     var activePuzzleID: String?
+    var roundID: UUID? = nil
+    var closeness: Double = 0
     var progress: Double
     var isSolved: Bool
     var solvedIDs: Set<String>

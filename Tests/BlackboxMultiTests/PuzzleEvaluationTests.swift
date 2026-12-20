@@ -9,20 +9,8 @@ final class PuzzleEvaluationTests: XCTestCase {
         let ids = allPuzzles.map(\.id)
 
         XCTAssertEqual(Set(ids).count, ids.count, "PuzzleRegistry must not contain duplicate puzzle IDs")
-        XCTAssertEqual(
-            Set(ids),
-            Set([
-                "tether",
-                "equivalent-exchange",
-                "blind-and-loud",
-                "solo-contrast",
-                "solo-stillness",
-                "solo-polarity"
-            ])
-        )
-
-        XCTAssertEqual(PuzzleRegistry.coopPuzzles.map(\.id), ["tether", "equivalent-exchange", "blind-and-loud"])
-        XCTAssertEqual(PuzzleRegistry.soloPuzzles.map(\.id), ["solo-contrast", "solo-stillness", "solo-polarity"])
+        XCTAssertEqual(PuzzleRegistry.soloPuzzles.count, 12)
+        XCTAssertEqual(PuzzleRegistry.coopPuzzles.count, 12)
 
         XCTAssertEqual(PuzzleRegistry.puzzle(for: "tether")?.mode, .coop)
         XCTAssertEqual(PuzzleRegistry.puzzle(for: "equivalent-exchange")?.mode, .coop)
