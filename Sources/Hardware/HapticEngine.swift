@@ -105,6 +105,29 @@ final class HapticEngine {
         }
     }
 
+    func playStageTick() {
+        guard supportsHaptics else { return }
+        prepare()
+        guard let engine else { return }
+
+        let tick = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.72),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.85)
+            ],
+            relativeTime: 0.0
+        )
+
+        do {
+            let pattern = try CHHapticPattern(events: [tick], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
     func playLockedThud() {
         guard supportsHaptics else { return }
         prepare()

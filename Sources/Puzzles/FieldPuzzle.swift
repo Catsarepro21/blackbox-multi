@@ -66,6 +66,8 @@ struct FieldPuzzle: CoopPuzzle {
     let hint: String
     let targets: [Target]
     let holdDuration: TimeInterval
+    var glyph: String { symbol }
+    var clue: String { hint }
     var accentColor: Color { mode == .solo ? SwissTheme.cobalt : SwissTheme.vermilion }
     var requiredCapabilities: SensorCapability {
         targets.reduce(SensorCapability()) { $0.union($1.signal.sensors) }
@@ -126,27 +128,4 @@ struct FieldPuzzle: CoopPuzzle {
               .init(.pitch, 0.4...0.65), .init(.parallel, 0...0.13), .init(.roll, -0.7 ... -0.4),
               .init(.mirror, 0...0.13), .init(.quiet, 0...0.08), .init(.quiet, 0...0.08, true))
     ]
-}
-
-extension CoopPuzzle {
-    var levelTitle: String {
-        id.replacingOccurrences(of: "solo-", with: "").replacingOccurrences(of: "-", with: " ").capitalized
-    }
-    var glyph: String {
-        if let field = self as? FieldPuzzle { return field.symbol }
-        return ["solo-contrast": "speaker.wave.2", "solo-polarity": "waveform.path.ecg",
-                "solo-stillness": "hand.raised", "tether": "point.3.connected.trianglepath.dotted",
-                "equivalent-exchange": "bolt", "blind-and-loud": "ear"][id] ?? "circle"
-    }
-    var clue: String {
-        if let field = self as? FieldPuzzle { return field.hint }
-        switch id {
-        case "solo-contrast": return "Dim the screen. Raise media volume with playback paused and headphones disconnected."
-        case "solo-polarity": return "Look for a change in magnetic field near a magnetic case."
-        case "solo-stillness": return "Face down, covered and completely still."
-        case "tether": return "Aim the phones at each other, upright and aligned about 1.5 m apart."
-        case "equivalent-exchange": return "A charges brightly. B conserves power in near darkness."
-        default: return "A rests face down with its sensor covered. B listens to a steady sound."
-        }
-    }
 }

@@ -28,6 +28,7 @@ final class SensorHub {
 
     // Audio / Microphone
     private var audioEngine: AVAudioEngine?
+    private(set) var microphoneReady = false
     private var micStartTask: Task<Void, Never>?
     private var micFilter = EMAFilter(alpha: 0.3)
 
@@ -316,6 +317,7 @@ final class SensorHub {
     // MARK: - Microphone
 
     private func startMicrophone() {
+        microphoneReady = false
         micFilter.reset()
         micDecibels = -120.0
 
@@ -356,6 +358,7 @@ final class SensorHub {
             Task { @MainActor [weak self] in
                 guard let self, self.activeCapabilities.contains(.microphone) else { return }
                 self.micDecibels = self.micFilter.update(with: decibels)
+                self.microphoneReady = true
             }
         }
 
@@ -393,6 +396,7 @@ final class SensorHub {
     }
 
     private func stopMicrophone() {
+        microphoneReady = false
         micStartTask?.cancel()
         micStartTask = nil
 

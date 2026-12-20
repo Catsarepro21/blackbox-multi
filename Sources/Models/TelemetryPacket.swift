@@ -1,6 +1,7 @@
 import Foundation
 
 struct TelemetryPacket: Codable, Equatable, Sendable {
+    var inputReady = true
     var settingsStep: Int = 0
     var roundID: UUID? = nil
     var senderID: String

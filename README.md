@@ -1,6 +1,8 @@
 # Field Atlas · Blackbox Multi
 
-An iOS 17+ game with 18 solo and 12 two-phone puzzles. Move your phone or change its settings to bring each signal into range. Keep the signals aligned until the hold bar fills. Tap the lightbulb for a clue, the × to exit or the checkmark to return to the constellation. A check mark records a solve on this phone. Opening a completed puzzle starts a fresh attempt.
+An iOS 17+ game with 36 solo and 30 two-phone puzzles. Move your phone or change its settings to bring each signal into range. Keep the signals aligned until the hold bar fills. Tap the lightbulb for a clue, the × to exit or the checkmark to return to the constellation. A check mark records a solve on this phone. Opening a completed puzzle starts a fresh attempt.
+
+The six settings sequences appear first on the solo map. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Small marks beneath a puzzle track its stages. Use the same 66-level build on both phones. Older builds use a different discovery version.
 
 ## Together
 
@@ -8,7 +10,7 @@ Open the two-person constellation on both phones with the same build. Allow Loca
 
 Discovery waits for a single compatible peer on each side. It cannot tell which player is your friend or measure who is closest. If several players are visible, the others can switch to solo. If a connection drops, the current round ends and discovery restarts. For sound puzzles, tap the microphone on the listening phone to enable it for that round.
 
-Tether needs two compatible Nearby Interaction devices. Blind and Loud uses the microphone on B only and shares a level reading, never recorded audio. The two phones exchange puzzle sensor values and progress directly. Keep media paused and headphones disconnected for volume puzzles. Use Control Center for brightness, volume and Low Power Mode.
+Tether, Accord and Orbit need two compatible Nearby Interaction devices. Sound levels use the microphone only after a local tap. Co-op shares loudness readings, never recorded audio. The two phones exchange puzzle sensor values and progress directly. Keep media paused and headphones disconnected for volume puzzles. Use Control Center for brightness, volume and Low Power Mode.
 
 ## Build
 
