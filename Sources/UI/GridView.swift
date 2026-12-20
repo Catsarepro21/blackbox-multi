@@ -33,7 +33,7 @@ struct GridView: View {
                     Text("\(count) / \(puzzles.count)").font(.headline.monospacedDigit())
                         .accessibilityLabel("\(count) of \(puzzles.count) solved")
                 }
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     ForEach(puzzles, id: \.id) { level in
                         Capsule().fill(engine.solvedIDs.contains(level.id) ? theme.ink : theme.hairline).frame(height: 5)
                     }
@@ -73,6 +73,11 @@ struct GridView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(String(format: "%02d", index + 1)).font(.caption.monospacedDigit().bold())
+                    if level.stageCount > 1 {
+                        Text("×\(level.stageCount)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(theme.mutedInk)
+                    }
                     Spacer()
                     if solved { Image(systemName: "checkmark.circle.fill") }
                     else if locked { Image(systemName: "lock") }

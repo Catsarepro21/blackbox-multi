@@ -37,8 +37,7 @@ struct LevelScreen: View {
                         .background(theme.ink, in: Capsule()).foregroundStyle(theme.background)
                 }
             } else {
-                Text(engine.waitingForPeer ? "Waiting for partner…" : engine.isOccluded ? "Restore line of sight" :
-                     engine.progress > 0 ? "Hold steady" : "Find the signal")
+                Text(statusPrompt)
                     .font(.headline)
                 ProgressView(value: engine.progress).tint(theme.ink).accessibilityLabel("Hold progress")
             }
@@ -47,6 +46,17 @@ struct LevelScreen: View {
         .alert("A small clue", isPresented: $showHint) {
             Button("Got it", role: .cancel) {}
         } message: { Text(puzzle.clue) }
+    }
+
+    private var statusPrompt: String {
+        if engine.waitingForPeer { return "Waiting for partner…" }
+        if engine.isOccluded { return "Restore line of sight" }
+        if engine.progress > 0 { return "Hold steady" }
+        if puzzle.stageCount > 1 {
+            let current = min(engine.sessionState.stage + 1, puzzle.stageCount)
+            return "Stage \(current) of \(puzzle.stageCount)"
+        }
+        return "Find the signal"
     }
 
     private func dial(_ field: FieldPuzzle, theme: SwissTheme) -> some View {
