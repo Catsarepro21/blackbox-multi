@@ -1,6 +1,7 @@
 import Foundation
 
 struct TelemetryPacket: Codable, Equatable, Sendable {
+    var roundID: UUID? = nil
     var senderID: String
     var timestamp: TimeInterval
 

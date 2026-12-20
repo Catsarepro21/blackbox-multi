@@ -4,6 +4,7 @@ struct RootView: View {
     let engine: PuzzleEngine
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showPairingOverlay = false
 
     #if DEBUG
@@ -34,7 +35,7 @@ struct RootView: View {
                 OnboardingView(engine: engine)
                     .transition(.opacity)
             } else if let puzzle = engine.activePuzzle {
-                PuzzleCanvasView(engine: engine, puzzle: puzzle)
+                LevelScreen(engine: engine, puzzle: puzzle).id(puzzle.id)
                     .transition(.opacity)
             } else if showPairingOverlay {
                 PairingView(engine: engine) {
@@ -49,8 +50,8 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: routeKey)
-        .onAppear {
-            engine.startPairing()
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background, engine.isOnboarded { engine.stopPairing(); showPairingOverlay = false }
         }
         .onChange(of: engine.connectionState) { _, newState in
             if newState == .connected {

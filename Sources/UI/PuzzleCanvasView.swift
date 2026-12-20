@@ -12,7 +12,7 @@ struct PuzzleCanvasView: View {
         let theme = SwissTheme(colorScheme: colorScheme)
         let accent = SwissTheme.accent(for: puzzle.id, fallback: puzzle.accentColor)
 
-        TimelineView(.animation) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let now = timeline.date
             let time = now.timeIntervalSinceReferenceDate
             let progress = clamp01(engine.progress)
@@ -158,7 +158,6 @@ struct PuzzleCanvasView: View {
                 }
             }
             .background(theme.background)
-            .ignoresSafeArea()
         }
         .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) {
             engine.exitPuzzle()
