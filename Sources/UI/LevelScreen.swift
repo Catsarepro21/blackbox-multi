@@ -71,7 +71,7 @@ struct LevelScreen: View {
                     ForEach(field.targets.indices, id: \.self) { i in
                         let target = field.targets[i]
                         VStack {
-                            Text(field.mode == .solo ? String(i + 1) : (target.beta ? "B" : "A"))
+                            Text(field.mode == .solo ? String(i + 1) : (target.signal.shared ? "A+B" : (target.beta ? "B" : "A")))
                                 .font(.caption.monospaced())
                             ProgressView(value: target.score(alpha, beta)).tint(ink)
                                 .accessibilityLabel("Signal \(i + 1)")

@@ -344,7 +344,11 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
     nonisolated func browser(
         _ browser: MCNearbyServiceBrowser,
         didNotStartBrowsingForPeers error: Error
-    ) {}
+    ) {
+        Task { @MainActor [weak self] in
+            if self?.browser === browser { self?.stop() }
+        }
+    }
 }
 
 // MARK: - MCNearbyServiceAdvertiserDelegate
@@ -370,5 +374,9 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
     nonisolated func advertiser(
         _ advertiser: MCNearbyServiceAdvertiser,
         didNotStartAdvertisingPeer error: Error
-    ) {}
+    ) {
+        Task { @MainActor [weak self] in
+            if self?.advertiser === advertiser { self?.stop() }
+        }
+    }
 }

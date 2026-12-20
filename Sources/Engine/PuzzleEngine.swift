@@ -215,7 +215,7 @@ final class PuzzleEngine {
         isOccluded = false
 
         sensorHub.deactivateAll()
-        if !isSimulatorOverrideEnabled {
+        if !isSimulatorOverrideEnabled && startHardwareLoop {
             var sensors = puzzle.requiredCapabilities
             if id == "blind-and-loud" {
                 sensors = isHost ? [.motion, .proximity] : [.microphone]
@@ -227,7 +227,7 @@ final class PuzzleEngine {
             multipeer.sendSelectPuzzle(id, round: roundID)
         }
         if startHardwareLoop { startEvaluationLoop() }
-        if puzzle.requiredCapabilities.requiresUWB && supportsUWB && !isSimulatorOverrideEnabled {
+        if startHardwareLoop && puzzle.requiredCapabilities.requiresUWB && supportsUWB && !isSimulatorOverrideEnabled {
             uwbManager.startSession()
         } else {
             uwbManager.stopSession()
@@ -266,6 +266,7 @@ final class PuzzleEngine {
     // MARK: - Evaluation Loop
 
     func tick(deltaTime: TimeInterval) {
+        if isSolved { return }
         if !isSimulatorOverrideEnabled {
             localTelemetry = sensorHub.currentTelemetry(
                 senderID: multipeer.localPeerIDString,
@@ -346,6 +347,7 @@ final class PuzzleEngine {
         isSolved = nowSolved
 
         if !wasSolved && stepResult.isSolved {
+            finishCapture()
             solvedIDs.insert(puzzle.id)
             persistSolvedIDs()
             hapticEngine.playSolveSnap()
@@ -354,6 +356,14 @@ final class PuzzleEngine {
         } else if !nowSolved {
             hapticEngine.updateProgress(progress)
         }
+    }
+
+    private func finishCapture() {
+        stopLoop()
+        sensorHub.deactivateAll()
+        uwbManager.stopSession()
+        waitingForPeer = false
+        hapticEngine.stopContinuous()
     }
 
     // MARK: - Guest Synchronization
@@ -382,6 +392,7 @@ final class PuzzleEngine {
         partnerHoveredPuzzleID = packet.hostHoveredPuzzleID
 
         if !wasSolved && packet.isSolved {
+            finishCapture()
             hapticEngine.playSolveSnap()
         } else if !wasOccluded && packet.isOccluded {
             hapticEngine.playOcclusionTremor()
@@ -411,6 +422,7 @@ final class PuzzleEngine {
     }
 
     func resetSolvedProgress() {
+        if activePuzzle != nil { exitPuzzle() }
         solvedIDs.removeAll()
         isSolved = false
         progress = 0.0
@@ -446,7 +458,12 @@ final class PuzzleEngine {
     private func configureCallbacks() {
         sensorHub.onIssue = { [weak self] message in self?.sensorNotice = message }
         multipeer.onInvite = { [weak self] id in self?.pendingInvite = id }
-        multipeer.onCapabilities = { [weak self] supported in self?.peerUWB = supported }
+        multipeer.onCapabilities = { [weak self] supported in
+            guard let self, self.connectionState == .connected else { return }
+            let first = self.peerUWB == nil
+            self.peerUWB = supported
+            if first { self.multipeer.sendCapabilities(self.supportsUWB) }
+        }
         multipeer.onConnectionStateChanged = { [weak self] state, role in
             guard let self else { return }
             let wasConnected = (self.connectionState == .connected)
@@ -470,7 +487,7 @@ final class PuzzleEngine {
         }
 
         multipeer.onDiscoveryTokenReceived = { [weak self] tokenData in
-            guard let self, self.activePuzzle?.requiredCapabilities.requiresUWB == true else { return }
+            guard let self, !self.isSolved, self.activePuzzle?.requiredCapabilities.requiresUWB == true else { return }
             self.uwbManager.receiveRemoteToken(tokenData)
         }
 

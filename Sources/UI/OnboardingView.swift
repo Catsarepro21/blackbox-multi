@@ -145,6 +145,15 @@ struct OnboardingView: View {
                     }
             )
         }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 6) {
+                Text("Lay your phone flat").font(.headline)
+                Text("Or hold the screen for three seconds.").font(.subheadline)
+            }
+            .multilineTextAlignment(.center)
+            .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+            .padding(.bottom, 28).allowsHitTesting(false)
+        }
         .onAppear {
             engine.beginOnboardingMotion()
         }

@@ -3,7 +3,7 @@ import SwiftUI
 /// Each signal has an acceptance band and a wider approach band for visual feedback.
 struct FieldPuzzle: CoopPuzzle {
     enum Signal: String, Sendable {
-        case pitch, roll, light, sound, power, charge, cover, field, quiet, face, difference, mirror, balance, parallel, spread
+        case pitch, roll, light, sound, power, charge, cover, field, quiet, face, difference, mirror, balance, parallel
 
         var sensors: SensorCapability {
             switch self {
@@ -12,6 +12,13 @@ struct FieldPuzzle: CoopPuzzle {
             case .cover: return .proximity
             case .field: return .magnetometer
             default: return .motion
+            }
+        }
+
+        var shared: Bool {
+            switch self {
+            case .difference, .mirror, .balance, .parallel: return true
+            default: return false
             }
         }
 
@@ -31,7 +38,6 @@ struct FieldPuzzle: CoopPuzzle {
             case .mirror: return abs(a.roll + b.roll)
             case .balance: return Double(a.screenBrightness + b.screenBrightness)
             case .parallel: return abs(a.pitch - b.pitch)
-            case .spread: return abs(a.pitch - b.pitch)
             }
         }
     }
@@ -109,7 +115,7 @@ struct FieldPuzzle: CoopPuzzle {
         .init("bookends", .coop, "book", "Raise both top edges to the same halfway angle.", 2,
               .init(.pitch, 0.65...0.9), .init(.parallel, 0...0.09)),
         .init("right-angle", .coop, "square.split.diagonal", "Keep A flat and face up. Raise B until the phones form a right angle.", 1.6,
-              .init(.face, -1.1 ... -0.98), .init(.spread, 1.38...1.75)),
+              .init(.face, -1.1 ... -0.98), .init(.parallel, 1.38...1.75)),
         .init("night-watch", .coop, "moon.stars", "A covers its top sensor. B saves power and lowers the light.", 1.5,
               .init(.cover, 1...1), .init(.power, 1...1, true), .init(.light, 0...0.2, true)),
         .init("crossfade", .coop, "slider.horizontal.3", "A dims its screen with media volume at half. B shines brightly in silence.", 1.8,

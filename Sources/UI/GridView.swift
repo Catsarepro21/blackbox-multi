@@ -21,7 +21,7 @@ struct GridView: View {
                         .font(.caption.monospaced().bold()).tracking(2)
                     Spacer()
                     Button { if linked { engine.stopPairing() } else { pair() } } label: {
-                        Label(linked ? "Disconnect" : "Pair", systemImage: linked ? "link.badge.plus" : "iphone.gen2.radiowaves.left.and.right")
+                        Label(linked ? "Disconnect" : "Pair", systemImage: linked ? "link" : "person.2")
                             .font(.subheadline.bold()).padding(.horizontal, 14).frame(minHeight: 44)
                             .background(theme.ink, in: Capsule()).foregroundStyle(theme.background)
                     }
@@ -66,8 +66,8 @@ struct GridView: View {
         let color = SwissTheme.accent(for: level.id, fallback: level.accentColor)
         let unavailable = level.requiredCapabilities.requiresUWB && linked && locked
         return Button {
-            if locked && !linked && duo { pair() }
-            else if locked || (duo && !engine.isHost) { engine.triggerLockedFeedback() }
+            if !linked && duo && !engine.isSimulatorOverrideEnabled { pair() }
+            else if locked || (duo && !engine.isHost && !engine.isSimulatorOverrideEnabled) { engine.triggerLockedFeedback() }
             else { engine.enterPuzzle(level.id) }
         } label: {
             VStack(alignment: .leading, spacing: 12) {
