@@ -25,14 +25,13 @@ struct RootView: View {
     }
 
     var body: some View {
-        let theme = SwissTheme(colorScheme: colorScheme)
 
         ZStack {
-            theme.background
+            Orbit.void
                 .ignoresSafeArea()
 
             if !engine.isOnboarded {
-                OnboardingView(engine: engine)
+                OnboardingView(engine: engine).environment(\.colorScheme, .dark)
                     .transition(.opacity)
             } else if let puzzle = engine.activePuzzle {
                 LevelScreen(engine: engine, puzzle: puzzle).id(puzzle.id)
@@ -40,7 +39,7 @@ struct RootView: View {
             } else if showPairingOverlay {
                 PairingView(engine: engine) {
                     showPairingOverlay = false
-                }
+                }.environment(\.colorScheme, .dark)
                 .transition(.opacity)
             } else {
                 GridView(engine: engine) {
@@ -49,9 +48,14 @@ struct RootView: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: routeKey)
+        .animation(.easeInOut(duration: 0.23), value: routeKey)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background, engine.isOnboarded { engine.stopPairing(); showPairingOverlay = false }
+            if engine.activePuzzle is SettingsPuzzle {
+                engine.suspendSettings(phase != .active)
+            } else if phase == .background, engine.isOnboarded {
+                engine.stopPairing()
+                showPairingOverlay = false
+            }
         }
         .onChange(of: engine.connectionState) { _, newState in
             if newState == .connected {

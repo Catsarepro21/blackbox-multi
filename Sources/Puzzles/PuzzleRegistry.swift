@@ -11,6 +11,7 @@ enum PuzzleRegistry {
         StillnessSoloPuzzle(),
         PolaritySoloPuzzle()
     ] + FieldPuzzle.levels.map { $0 as any CoopPuzzle }
+      + SettingsPuzzle.allCases.map { $0 as any CoopPuzzle }
 
     static var coopPuzzles: [any CoopPuzzle] {
         all.filter { $0.mode == .coop }

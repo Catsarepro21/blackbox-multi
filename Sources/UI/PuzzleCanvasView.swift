@@ -10,7 +10,7 @@ struct PuzzleCanvasView: View {
 
     var body: some View {
         let theme = SwissTheme(colorScheme: colorScheme)
-        let accent = SwissTheme.accent(for: puzzle.id, fallback: puzzle.accentColor)
+        let accent = Orbit.tint(puzzle)
 
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
             let now = timeline.date
@@ -36,17 +36,6 @@ struct PuzzleCanvasView: View {
                     height: max(0, size.height - max(48, size.height * 0.065) - max(32, size.height * 0.045))
                 )
                 let center = CGPoint(x: frameRect.midX, y: frameRect.midY)
-
-                // Shared Swiss drafting sheet
-                theme.drawDraftingGrid(context: &context, rect: frameRect, step: 24)
-                context.stroke(Path(frameRect), with: .color(theme.cellBorder), style: StrokeStyle(lineWidth: 1.0))
-                theme.drawRegistrationCrosshairs(context: &context, rect: frameRect, arm: 7)
-
-                // Top-left Bauhaus index square
-                context.fill(
-                    Path(CGRect(x: frameRect.minX + 10, y: frameRect.minY + 10, width: 8, height: 8)),
-                    with: .color(accent)
-                )
 
                 switch puzzle.id {
                 case "tether":

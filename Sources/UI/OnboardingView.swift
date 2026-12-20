@@ -146,13 +146,13 @@ struct OnboardingView: View {
             )
         }
         .overlay(alignment: .bottom) {
-            VStack(spacing: 6) {
-                Text("Lay your phone flat").font(.headline)
-                Text("Or hold the screen for three seconds.").font(.subheadline)
-            }
-            .multilineTextAlignment(.center)
-            .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-            .padding(.bottom, 28).allowsHitTesting(false)
+            Button {
+                didComplete = true
+                engine.completeOnboarding()
+            } label: {
+                Image(systemName: "arrow.right").foregroundStyle(.white)
+                    .frame(width: 52, height: 52).background(.white.opacity(0.1), in: Circle())
+            }.accessibilityLabel("Skip calibration").padding(.bottom, 28)
         }
         .onAppear {
             engine.beginOnboardingMotion()

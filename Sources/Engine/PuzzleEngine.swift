@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Observation
 
 @MainActor
@@ -107,6 +108,20 @@ final class PuzzleEngine {
 
     // MARK: - Pairing & Lifecycle
 
+    private var preferenceRun: PreferenceRun?
+    var appearanceSample: (dark: Bool, type: DynamicTypeSize)?
+
+    func suspendSettings(_ paused: Bool) {
+        guard let puzzle = activePuzzle as? SettingsPuzzle, !isSolved, startHardwareLoop else { return }
+        if paused {
+            stopLoop()
+            sensorHub.deactivateAll()
+        } else if loopTask == nil {
+            sensorHub.activate(puzzle.requiredCapabilities)
+            startEvaluationLoop()
+        }
+    }
+
     var pendingInvite: String?
     var peerUWB: Bool?
     var sensorNotice: String?
@@ -207,6 +222,9 @@ final class PuzzleEngine {
         remoteTelemetry = TelemetryPacket()
         waitingForPeer = false
         sensorNotice = nil
+        preferenceRun = nil
+        appearanceSample = nil
+        localTelemetry.settingsStep = 0
         activePuzzleID = id
         holdTimer = HoldTimer(holdDuration: puzzle.holdDuration)
         progress = 0.0
@@ -278,7 +296,16 @@ final class PuzzleEngine {
         // Solo puzzles evaluate entirely locally without requiring a peer or broadcasting SyncPacket.
         if let puzzle = activePuzzle, puzzle.mode == .solo {
             guard !isSolved else { return }
-            let soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            if let setting = puzzle as? SettingsPuzzle, let appearance = appearanceSample {
+                let sample = PreferenceSample(dark: appearance.dark, type: appearance.type,
+                                              power: soloTelemetry.isLowPowerMode,
+                                              light: soloTelemetry.screenBrightness, volume: soloTelemetry.outputVolume)
+                if preferenceRun == nil { preferenceRun = PreferenceRun(origin: sample) }
+                preferenceRun?.sample(sample, for: setting, dt: deltaTime)
+                soloTelemetry.settingsStep = preferenceRun?.step ?? 0
+                localTelemetry.settingsStep = soloTelemetry.settingsStep
+            }
             let evaluation = puzzle.evaluate(
                 alpha: soloTelemetry,
                 beta: soloTelemetry,
