@@ -56,17 +56,42 @@ final class OrbitTests: XCTestCase {
         let engine = PuzzleEngine(supportsUWB: false, startHardwareLoop: false)
         let views = [AnyView(GridView(engine: engine, pair: {})),
                      AnyView(LevelScreen(engine: engine, puzzle: SettingsPuzzle.horizon))]
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 790)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
         for view in views {
-            let host = UIHostingController(rootView: view)
+            let host = UIHostingController(rootView: view.background(Orbit.void))
+            window.rootViewController = host
+            window.isHidden = false
+            window.layoutIfNeeded()
             let surface = try XCTUnwrap(host.view)
-            surface.frame = CGRect(x: 0, y: 0, width: 390, height: 790)
-            surface.setNeedsLayout()
             surface.layoutIfNeeded()
-            let output = UIGraphicsImageRenderer(bounds: surface.bounds).image { context in
-                surface.layer.render(in: context.cgContext)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.preferredRange = .standard
+            let output = UIGraphicsImageRenderer(bounds: surface.bounds, format: format).image { _ in
+                surface.drawHierarchy(in: surface.bounds, afterScreenUpdates: true)
             }
-            XCTAssertEqual(output.size, surface.bounds.size)
-            XCTAssertFalse(surface.subviews.isEmpty && surface.layer.sublayers == nil)
+            let bitmap = try XCTUnwrap(output.cgImage)
+            let bytes = try XCTUnwrap(bitmap.dataProvider?.data)
+            let pixels = try XCTUnwrap(CFDataGetBytePtr(bytes))
+            // SwiftUI can draw directly into its host. Inspect visible pixels instead of private subviews.
+            let stride = bitmap.bitsPerPixel / 8
+            var colors = Set<UInt32>()
+            for y in 0..<bitmap.height {
+                for x in 0..<bitmap.width {
+                    let i = y * bitmap.bytesPerRow + x * stride
+                    let color = UInt32(pixels[i]) << 16 | UInt32(pixels[i + 1]) << 8 | UInt32(pixels[i + 2])
+                    colors.insert(color)
+                    if colors.count > 32 { break }
+                }
+                if colors.count > 32 { break }
+            }
+            XCTAssertGreaterThan(colors.count, 32, "Expected a rendered puzzle or constellation")
         }
     }
 }
