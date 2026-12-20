@@ -47,10 +47,8 @@ struct Starfield: View {
 
 struct GridView: View {
     let engine: PuzzleEngine
-    let pair: () -> Void
-    @AppStorage("atlas.duo") private var duo = false
+    private var duo: Bool { engine.exploringTogether }
     @State private var notice: String?
-    @State private var leave = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var linked: Bool { engine.connectionState == .connected }
     private var levels: [any CoopPuzzle] { Orbit.levels(duo) }
@@ -75,6 +73,8 @@ struct GridView: View {
             VStack(spacing: 0) {
                 ScrollView(.vertical, showsIndicators: false) {
                     sky(width, height)
+                        .opacity(duo && !linked && !engine.isSimulatorOverrideEnabled ? 0.48 : 1)
+                        .animation(reduced ? nil : .easeOut(duration: 0.7), value: linked)
                         .frame(width: width, height: height * CGFloat(rows))
                         .padding(.vertical, 10)
                 }
@@ -88,11 +88,7 @@ struct GridView: View {
         }
         .background(Starfield().ignoresSafeArea())
         .foregroundStyle(.white)
-        .onAppear { if linked { duo = true } }
-        .alert("Disconnect?", isPresented: $leave) {
-            Button("Cancel", role: .cancel) {}
-            Button("Disconnect", role: .destructive) { engine.stopPairing(); duo = false }
-        }
+        .sensoryFeedback(.success, trigger: linked) { _, connected in connected }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK") { notice = nil }
         }
@@ -138,10 +134,12 @@ struct GridView: View {
         let done = engine.solvedIDs.contains(level.id)
         let size: CGFloat = major ? 52 : 42
         return Button {
-            if duo && !linked && !engine.isSimulatorOverrideEnabled { pair() }
-            else if !engine.canPlay(level) { notice = "Both phones need Ultra Wideband." }
-            else if duo && !engine.isHost && !engine.isSimulatorOverrideEnabled { notice = "The host picks the puzzle." }
-            else { engine.enterPuzzle(level.id) }
+            if duo && !linked && !engine.isSimulatorOverrideEnabled {
+                engine.triggerLockedFeedback()
+                if engine.connectionState == .idle { engine.exploreTogether() }
+            } else if !engine.canPlay(level) {
+                notice = "Both phones need Ultra Wideband."
+            } else { engine.chooseStar(level.id) }
         } label: {
             ZStack {
                 if major || done {
@@ -167,8 +165,10 @@ struct GridView: View {
         HStack(spacing: 5) {
             ForEach([false, true], id: \.self) { mode in
                 Button {
-                    if !mode && linked { leave = true }
-                    else { withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) { duo = mode } }
+                    withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) {
+                        if mode { engine.exploreTogether() }
+                        else if duo { engine.stopPairing() }
+                    }
                 } label: {
                     Image(systemName: mode ? "person.2.fill" : "person.fill")
                         .foregroundStyle(duo == mode ? Orbit.void : Color.white.opacity(0.6))
@@ -177,12 +177,7 @@ struct GridView: View {
                 }.accessibilityLabel(mode ? "Together" : "Solo")
                     .accessibilityAddTraits(duo == mode ? .isSelected : [])
             }
-            if duo {
-                Button { if linked { leave = true } else { pair() } } label: {
-                    Image(systemName: linked ? "link" : "plus")
-                        .foregroundStyle(linked ? Color.mint : .white).frame(width: 48, height: 44)
-                }.accessibilityLabel(linked ? "Disconnect" : "Pair nearby phones")
-            }
+            if duo { LinkOrbit(state: engine.connectionState) }
         }.padding(5).background(.white.opacity(0.085), in: Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.10)))
     }

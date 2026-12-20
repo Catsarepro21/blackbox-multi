@@ -1,52 +1,34 @@
 import SwiftUI
 
-struct PairingView: View {
-    let engine: PuzzleEngine
-    let close: () -> Void
-    @State private var room = String(Int.random(in: 100000...999999))
-    @State private var input = ""
-    @State private var hosting = false
-    @State private var attempted = false
+/// Two wandering lights settle into a shared orbit when the partner arrives.
+struct LinkOrbit: View {
+    let state: ConnectionState
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var linked: Bool { state == .connected }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                Button("‹  Levels") { engine.stopPairing(); close() }.frame(minHeight: 44)
-                Text("Pair phones").font(.largeTitle.bold())
-                if engine.connectionState == .idle {
-                    if attempted { Text("Pairing ended. Check Local Network access on both phones and try again.") }
-                    Text("One player creates a room. The other enters its six digits nearby.")
-                    Button("Create room") {
-                        room = String(Int.random(in: 100000...999999))
-                        hosting = true
-                        attempted = true
-                        engine.startPairing(room: room, hosting: true)
-                    }.buttonStyle(.borderedProminent).controlSize(.large)
-                    Divider()
-                    TextField("Room number", text: $input)
-                        .textFieldStyle(.roundedBorder).keyboardType(.numberPad)
-                        .onChange(of: input) { _, value in input = String(value.filter(\.isNumber).prefix(6)) }
-                    Button("Join room") {
-                        hosting = false
-                        attempted = true
-                        engine.startPairing(room: input, hosting: false)
-                    }.buttonStyle(.bordered).controlSize(.large).disabled(input.count != 6)
-                } else {
-                    Text(hosting ? "ROOM NUMBER" : "YOUR PLAYER ID").font(.caption.bold()).tracking(2)
-                    Text(hosting ? room : engine.peerLabel).font(.largeTitle.monospaced().bold())
-                    if let id = engine.pendingInvite {
-                        Text("Does your partner’s screen show \(id)?").font(.title3.bold())
-                        HStack {
-                            Button("Accept") { engine.respondToInvite(true) }.buttonStyle(.borderedProminent)
-                            Button("Decline") { engine.respondToInvite(false) }.buttonStyle(.bordered)
-                        }
-                    } else {
-                        ProgressView()
-                        Text(hosting ? "Waiting for a player nearby…" : "Show your player ID to the host to confirm.")
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: linked || reduced)) { clock in
+            let t = reduced || linked ? 0.0 : clock.date.timeIntervalSinceReferenceDate
+            let spread: CGFloat = linked ? 5 : state == .connecting ? 7 : 11
+            ZStack {
+                ForEach(0..<2, id: \.self) { index in
+                    let side: CGFloat = index == 0 ? -1 : 1
+                    let color = Orbit.hues[index]
+                    let radius: CGFloat = linked ? 18 : 14
+                    ZStack {
+                        Circle().stroke(color.opacity(linked ? 0.95 : 0.48), lineWidth: 1.4)
+                        Circle().fill(color).frame(width: 5, height: 5)
+                            .offset(y: -radius / 2)
+                            .rotationEffect(.radians(t * 2.0 + Double(index) * .pi))
                     }
-                    Button("Cancel") { engine.stopPairing() }
+                    .frame(width: radius, height: radius)
+                    .offset(x: side * spread, y: side * CGFloat(sin(t * 2)) * 4)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
-        }.scrollDismissesKeyboard(.interactively)
+            }
+            .animation(reduced ? nil : .spring(duration: 0.5), value: state)
+        }
+        .frame(width: 48, height: 44)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(linked ? "Connected" : "Looking for one nearby player")
     }
 }

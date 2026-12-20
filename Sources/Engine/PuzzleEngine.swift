@@ -122,7 +122,8 @@ final class PuzzleEngine {
         }
     }
 
-    var pendingInvite: String?
+    private(set) var exploringTogether = false
+    private(set) var needsMicrophone = false
     var peerUWB: Bool?
     var sensorNotice: String?
     var waitingForPeer = false
@@ -130,13 +131,25 @@ final class PuzzleEngine {
     private var lastRemoteTime: TimeInterval = 0
     private var lastSyncTime: TimeInterval = 0
 
-    var peerLabel: String { String(multipeer.localPeerIDString.prefix(6)) }
-
-    func startPairing(room: String, hosting: Bool) {
-        multipeer.start(room: room, hosting: hosting)
+    func exploreTogether() {
+        exploringTogether = true
+        if startHardwareLoop && !isSimulatorOverrideEnabled { multipeer.start() }
     }
 
-    func respondToInvite(_ accept: Bool) { multipeer.respond(accept) }
+    func chooseStar(_ id: String) {
+        guard activePuzzle == nil, let puzzle = PuzzleRegistry.puzzle(for: id), canPlay(puzzle) else { return }
+        if puzzle.mode == .coop && !isHost && !isSimulatorOverrideEnabled {
+            multipeer.sendSelectPuzzle(id, round: UUID())
+        } else {
+            enterPuzzle(id)
+        }
+    }
+
+    func listenLocally() {
+        guard needsMicrophone, activePuzzleID == "blind-and-loud", !isHost, !isSolved else { return }
+        needsMicrophone = false
+        sensorHub.activate(.microphone)
+    }
 
     private func stopLoop() {
         loopTask?.cancel()
@@ -145,6 +158,7 @@ final class PuzzleEngine {
     }
 
     func stopPairing() {
+        exploringTogether = false
         loopTask?.cancel()
         loopTask = nil
         lastTickDate = nil
@@ -222,6 +236,7 @@ final class PuzzleEngine {
         remoteTelemetry = TelemetryPacket()
         waitingForPeer = false
         sensorNotice = nil
+        needsMicrophone = false
         preferenceRun = nil
         appearanceSample = nil
         localTelemetry.settingsStep = 0
@@ -236,7 +251,8 @@ final class PuzzleEngine {
         if !isSimulatorOverrideEnabled && startHardwareLoop {
             var sensors = puzzle.requiredCapabilities
             if id == "blind-and-loud" {
-                sensors = isHost ? [.motion, .proximity] : [.microphone]
+                sensors = isHost ? [.motion, .proximity] : []
+                needsMicrophone = !isHost
             }
             sensorHub.activate(sensors)
         }
@@ -259,6 +275,7 @@ final class PuzzleEngine {
         stopLoop()
         waitingForPeer = false
         sensorNotice = nil
+        needsMicrophone = false
         let previousMode = activePuzzle?.mode
         activePuzzleID = nil
         progress = 0.0
@@ -484,7 +501,6 @@ final class PuzzleEngine {
 
     private func configureCallbacks() {
         sensorHub.onIssue = { [weak self] message in self?.sensorNotice = message }
-        multipeer.onInvite = { [weak self] id in self?.pendingInvite = id }
         multipeer.onCapabilities = { [weak self] supported in
             guard let self, self.connectionState == .connected else { return }
             let first = self.peerUWB == nil
@@ -536,8 +552,10 @@ final class PuzzleEngine {
         multipeer.onSelectPuzzleReceived = { [weak self] puzzleID, round in
             guard let self, self.connectionState == .connected, self.activePuzzle?.mode != .solo else { return }
             if let puzzleID {
-                guard !self.isHost, PuzzleRegistry.puzzle(for: puzzleID)?.mode == .coop else { return }
-                self.enterPuzzle(puzzleID, broadcast: false, round: round)
+                guard self.activePuzzle == nil, PuzzleRegistry.puzzle(for: puzzleID)?.mode == .coop else { return }
+                // A serializes simultaneous choices. B only opens the acknowledged round.
+                if self.isHost { self.enterPuzzle(puzzleID) }
+                else { self.enterPuzzle(puzzleID, broadcast: false, round: round) }
             } else if self.roundID == round {
                 self.exitPuzzle(broadcast: false)
             }

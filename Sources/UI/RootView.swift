@@ -5,7 +5,6 @@ struct RootView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
-    @State private var showPairingOverlay = false
 
     #if DEBUG
     @State private var showDebugHarness = false
@@ -17,9 +16,6 @@ struct RootView: View {
         }
         if let puzzle = engine.activePuzzle {
             return "puzzle:\(puzzle.id)"
-        }
-        if showPairingOverlay {
-            return "pairing"
         }
         return "grid"
     }
@@ -36,15 +32,8 @@ struct RootView: View {
             } else if let puzzle = engine.activePuzzle {
                 LevelScreen(engine: engine, puzzle: puzzle).id(puzzle.id)
                     .transition(.opacity)
-            } else if showPairingOverlay {
-                PairingView(engine: engine) {
-                    showPairingOverlay = false
-                }.environment(\.colorScheme, .dark)
-                .transition(.opacity)
             } else {
-                GridView(engine: engine) {
-                    showPairingOverlay = true
-                }
+                GridView(engine: engine)
                 .transition(.opacity)
             }
         }
@@ -54,12 +43,6 @@ struct RootView: View {
                 engine.suspendSettings(phase != .active)
             } else if phase == .background, engine.isOnboarded {
                 engine.stopPairing()
-                showPairingOverlay = false
-            }
-        }
-        .onChange(of: engine.connectionState) { _, newState in
-            if newState == .connected {
-                showPairingOverlay = false
             }
         }
         #if DEBUG

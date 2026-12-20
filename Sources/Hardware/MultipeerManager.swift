@@ -18,19 +18,12 @@ private struct UncheckedSendableBox<Value>: @unchecked Sendable {
 final class MultipeerManager: NSObject {
     static let serviceType = "bbmulti"
 
-    var onInvite: ((String?) -> Void)?
     var onCapabilities: ((Bool) -> Void)?
-    private var invitation: ((Bool, MCSession?) -> Void)?
-    private var room = ""
-    private var hosting = false
-
-    func respond(_ accept: Bool) {
-        guard let reply = invitation else { return }
-        invitation = nil
-        onInvite?(nil)
-        reply(accept, accept ? session : nil)
-        if !accept { stop() }
-    }
+    private var visible = Set<MCPeerID>()
+    private var selected: MCPeerID?
+    private var settleTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private static let protocolTag = "orbit3"
 
     let localPeerIDString: String
     private(set) var connectionState: ConnectionState = .idle
@@ -65,10 +58,10 @@ final class MultipeerManager: NSObject {
         super.init()
     }
 
-    func start(room: String, hosting: Bool) {
+    func start() {
         guard connectionState == .idle else { return }
-        self.room = room
-        self.hosting = hosting
+        retryTask?.cancel()
+        retryTask = nil
 
         let newSession = MCSession(
             peer: localPeerID,
@@ -79,7 +72,7 @@ final class MultipeerManager: NSObject {
 
         let newAdvertiser = MCNearbyServiceAdvertiser(
             peer: localPeerID,
-            discoveryInfo: ["room2": room],
+            discoveryInfo: ["v": Self.protocolTag],
             serviceType: Self.serviceType
         )
         newAdvertiser.delegate = self
@@ -94,17 +87,18 @@ final class MultipeerManager: NSObject {
         advertiser = newAdvertiser
         browser = newBrowser
 
-        if hosting { newAdvertiser.startAdvertisingPeer() }
-        else { newBrowser.startBrowsingForPeers() }
-
         updateState(.searching, role: nil)
+        newAdvertiser.startAdvertisingPeer()
+        newBrowser.startBrowsingForPeers()
     }
 
     func stop() {
-        let reject = invitation
-        invitation = nil
-        onInvite?(nil)
-        reject?(false, nil)
+        settleTask?.cancel()
+        settleTask = nil
+        retryTask?.cancel()
+        retryTask = nil
+        visible.removeAll()
+        selected = nil
         cancelInviteTimeout()
         advertiser?.stopAdvertisingPeer()
         advertiser?.delegate = nil
@@ -162,12 +156,11 @@ final class MultipeerManager: NSObject {
 
     private func send(_ message: WireMessage, mode: MCSessionSendDataMode) {
         guard let session else { return }
-        let peers = session.connectedPeers
-        guard !peers.isEmpty else { return }
+        guard let peer = connectedRemotePeerID, session.connectedPeers.contains(peer) else { return }
 
         do {
             let payload = try encoder.encode(message)
-            try session.send(payload, toPeers: peers, with: mode)
+            try session.send(payload, toPeers: [peer], with: mode)
         } catch {
             // Transient transport errors are expected during link transitions; ignore cleanly.
         }
@@ -183,9 +176,9 @@ final class MultipeerManager: NSObject {
     private func startInviteTimeout() {
         cancelInviteTimeout()
         inviteTimeoutTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(28))
+            try? await Task.sleep(for: .seconds(10))
             guard !Task.isCancelled, let self, self.connectionState == .connecting else { return }
-            self.stop()
+            self.restart()
         }
     }
 
@@ -194,36 +187,55 @@ final class MultipeerManager: NSObject {
         inviteTimeoutTask = nil
     }
 
-    private func handleFoundPeer(
-        _ peerID: MCPeerID,
-        remoteID: String,
-        browser: MCNearbyServiceBrowser
-    ) {
-        guard let session else { return }
-        guard remoteID != localPeerIDString else { return }
-        guard connectionState != .connected else { return }
+    private func restart() {
+        stop()
+        retryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(850))
+            guard !Task.isCancelled else { return }
+            self?.start()
+        }
+    }
 
-        guard browser === self.browser, !hosting, connectionState == .searching,
-              remoteID == room else { return }
-        browser.invitePeer(peerID, to: session, withContext: Data(room.utf8), timeout: 30)
+    // Only a single reciprocal candidate can link. Give discovery a moment to settle.
+    private func considerPeers() {
+        guard selected == nil, session != nil else { return }
+        settleTask?.cancel()
+        updateState(visible.isEmpty ? .searching : .peerDetected, role: nil)
+        guard visible.count == 1, let candidate = visible.first else { return }
+        settleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1100))
+            guard !Task.isCancelled, let self, let session = self.session,
+                  self.selected == nil, let browser = self.browser,
+                  self.match(candidate) == .alpha else { return }
+            self.select(candidate)
+            browser.invitePeer(candidate, to: session, withContext: Data(Self.protocolTag.utf8), timeout: 8)
+        }
+    }
+
+    private func match(_ peer: MCPeerID) -> PlayerRole? {
+        guard visible.count == 1, visible.contains(peer) else { return nil }
+        return HostElection.match(localID: localPeerIDString, remoteID: peer.displayName,
+                                  candidates: visible.map(\.displayName))
+    }
+
+    private func select(_ peer: MCPeerID) {
+        settleTask?.cancel()
+        selected = peer
         updateState(.connecting, role: nil)
         startInviteTimeout()
     }
 
     private func handleInvitation(from peerID: MCPeerID, handler: @escaping (Bool, MCSession?) -> Void) {
-        guard hosting, session != nil, connectionState == .searching, invitation == nil else {
+        guard let session, selected == nil, match(peerID) == .beta else {
             handler(false, nil)
             return
         }
-        invitation = handler
-        updateState(.connecting, role: nil)
-        onInvite?(String(peerID.displayName.prefix(6)))
-        startInviteTimeout()
+        select(peerID)
+        handler(true, session)
     }
 
     private func handlePeerStateChange(_ peerID: MCPeerID, state: MCSessionState) {
-        guard let session else { return }
-
+        guard session != nil, selected == peerID else { return }
         switch state {
         case .connecting:
             if connectionState != .connected {
@@ -233,16 +245,13 @@ final class MultipeerManager: NSObject {
         case .connected:
             cancelInviteTimeout()
             connectedRemotePeerID = peerID
-            let role: PlayerRole = hosting ? .alpha : .beta
+            let role = HostElection.role(localID: localPeerIDString, remoteID: peerID.displayName)
             advertiser?.stopAdvertisingPeer()
             browser?.stopBrowsingForPeers()
             updateState(.connected, role: role)
 
         case .notConnected:
-            let wasTrackedPeer = connectedRemotePeerID?.displayName == peerID.displayName
-            if wasTrackedPeer || session.connectedPeers.isEmpty {
-                stop()
-            }
+            restart()
 
         @unknown default:
             break
@@ -327,11 +336,12 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         foundPeer peerID: MCPeerID,
         withDiscoveryInfo info: [String: String]?
     ) {
-        guard let remoteID = info?["room2"] else { return }
-        let boxedPeer = UncheckedSendableBox(value: peerID)
-        let boxedBrowser = UncheckedSendableBox(value: browser)
+        let tag = info?["v"]
         Task { @MainActor [weak self] in
-            self?.handleFoundPeer(boxedPeer.value, remoteID: remoteID, browser: boxedBrowser.value)
+            guard let self, self.browser === browser, tag == Self.protocolTag,
+                  self.selected == nil, peerID.displayName != self.localPeerIDString,
+                  UUID(uuidString: peerID.displayName) != nil else { return }
+            if self.visible.insert(peerID).inserted { self.considerPeers() }
         }
     }
 
@@ -339,6 +349,10 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         _ browser: MCNearbyServiceBrowser,
         lostPeer peerID: MCPeerID
     ) {
+        Task { @MainActor [weak self] in
+            guard let self, self.browser === browser else { return }
+            if self.visible.remove(peerID) != nil { self.considerPeers() }
+        }
     }
 
     nonisolated func browser(
@@ -363,7 +377,7 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
         let boxedPeer = UncheckedSendableBox(value: peerID)
         let boxedHandler = UncheckedSendableBox(value: invitationHandler)
         Task { @MainActor [weak self] in
-            guard let self, self.advertiser === advertiser, context == Data(self.room.utf8) else {
+            guard let self, self.advertiser === advertiser, context == Data(Self.protocolTag.utf8) else {
                 boxedHandler.value(false, nil)
                 return
             }

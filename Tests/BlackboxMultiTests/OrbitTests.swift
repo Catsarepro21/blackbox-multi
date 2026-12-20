@@ -54,7 +54,7 @@ final class OrbitTests: XCTestCase {
     @MainActor
     func testMapAndSettingsScreensRenderAtPhoneSize() throws {
         let engine = PuzzleEngine(supportsUWB: false, startHardwareLoop: false)
-        let views = [AnyView(GridView(engine: engine, pair: {})),
+        let views = [AnyView(GridView(engine: engine)),
                      AnyView(LevelScreen(engine: engine, puzzle: SettingsPuzzle.horizon))]
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -93,5 +93,31 @@ final class OrbitTests: XCTestCase {
             }
             XCTAssertGreaterThan(colors.count, 32, "Expected a rendered puzzle or constellation")
         }
+    }
+
+    func testAutomaticLinkRequiresOneDistinctCandidate() {
+        XCTAssertNil(HostElection.match(localID: "A", remoteID: "B", candidates: []))
+        XCTAssertNil(HostElection.match(localID: "A", remoteID: "B", candidates: ["B", "C"]))
+        XCTAssertNil(HostElection.match(localID: "A", remoteID: "B", candidates: ["C"]))
+        XCTAssertNil(HostElection.match(localID: "A", remoteID: "A", candidates: ["A"]))
+        XCTAssertEqual(HostElection.match(localID: "A", remoteID: "B", candidates: ["B"]), .alpha)
+        XCTAssertEqual(HostElection.match(localID: "B", remoteID: "A", candidates: ["A"]), .beta)
+    }
+
+    @MainActor
+    func testLeavingTogetherStopsDiscoveryAndClearsRound() {
+        let engine = PuzzleEngine(supportsUWB: false, startHardwareLoop: false)
+        XCTAssertFalse(engine.exploringTogether)
+        engine.exploreTogether()
+        XCTAssertTrue(engine.exploringTogether)
+        engine.chooseStar("mirror")
+        XCTAssertNil(engine.activePuzzleID)
+        engine.connectionState = .connected
+        engine.chooseStar("mirror")
+        XCTAssertEqual(engine.activePuzzleID, "mirror")
+        engine.stopPairing()
+        XCTAssertNil(engine.activePuzzleID)
+        XCTAssertEqual(engine.connectionState, .idle)
+        XCTAssertFalse(engine.exploringTogether)
     }
 }

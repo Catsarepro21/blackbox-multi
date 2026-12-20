@@ -36,6 +36,12 @@ struct LevelScreen: View {
                 PuzzleCanvasView(engine: engine, puzzle: puzzle)
                     .environment(\.colorScheme, .dark)
             }
+            if engine.needsMicrophone {
+                Button { engine.listenLocally() } label: {
+                    Image(systemName: "mic.fill").frame(width: 52, height: 52)
+                        .background(tint.opacity(0.2), in: Circle())
+                }.accessibilityLabel("Enable sound level input for this puzzle")
+            }
             if let notice = engine.sensorNotice {
                 Text(notice).font(.subheadline).multilineTextAlignment(.center).padding()
             }
