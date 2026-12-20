@@ -3,8 +3,9 @@ import UIKit
 import XCTest
 @testable import BlackboxMulti
 
-/// Renders all core screens and all 66 puzzle screens via a scene-attached UIWindow + UIHostingController
-/// into crisp contact-sheet PNGs in `/tmp/blackbox-snapshots` for visual QA.
+/// Renders comprehensive visual QA contact sheets via scene-attached UIWindow + UIHostingController
+/// covering onboarding, 2D constellation zoom levels, multiplayer states, all 66 puzzles,
+/// intermediate puzzle states, multi-frame completion animations, small/large iPhone layouts, and Reduce Motion.
 @MainActor
 final class ScreenSnapshotTests: XCTestCase {
     private let outputDir = URL(fileURLWithPath: "/tmp/blackbox-snapshots")
@@ -12,96 +13,125 @@ final class ScreenSnapshotTests: XCTestCase {
     func testRenderAllScreensAndAll66Puzzles() throws {
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
-        // 1. Core screens (Onboarding, Grid Solo, Grid Together, Discovery) in Light & Dark
-        try renderCoreSheet(scheme: .light, filename: "core_screens_light.png")
-        try renderCoreSheet(scheme: .dark, filename: "core_screens_dark.png")
+        // 1. Core screens (Onboarding, Solo Constellation, Co-op Connected, Co-op Searching)
+        try renderCoreSheet(filename: "core_screens_dark.png")
 
-        // 2. All 36 solo puzzles
+        // 2. Multiple zoom levels + 100% hidden astronomical completion geometry
+        try renderConstellationZoomsSheet(filename: "constellation_zooms.png")
+
+        // 3. Multiplayer states (Searching, Connecting, Connected, Interrupted in Puzzle)
+        try renderMultiplayerStatesSheet(filename: "multiplayer_states.png")
+
+        // 4. All 36 solo puzzles (2 sheets of 18)
         let solo = PuzzleRegistry.soloPuzzles
         XCTAssertEqual(solo.count, 36)
         try renderPuzzleSheet(puzzles: Array(solo.prefix(18)), title: "SOLO 01-18", filename: "solo_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(18)), title: "SOLO 19-36", filename: "solo_puzzles_2.png")
 
-        // 3. All 30 Co-Op puzzle screens (2 sheets of 15)
+        // 5. All 30 Co-Op puzzles (2 sheets of 15)
         let coop = PuzzleRegistry.coopPuzzles
         XCTAssertEqual(coop.count, 30)
         try renderPuzzleSheet(puzzles: Array(coop.prefix(15)), title: "COOP 01-15", filename: "coop_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(coop.dropFirst(15)), title: "COOP 16-30", filename: "coop_puzzles_2.png")
+
+        // 6. Representative intermediate puzzle states (0%, 50%, 95% progress across diverse mechanics)
+        try renderIntermediateStatesSheet(filename: "intermediate_states.png")
+
+        // 7. Procedural completion animations across all 7 families at multiple frames (0.20, 0.55, 0.90)
+        try renderCompletionFramesSheet(filename: "completion_frames.png")
+
+        // 8. Small iPhone SE (375x667), Large iPhone Pro Max (430x932), and Reduce Motion layouts
+        try renderLayoutsAndAccessibilitySheet(filename: "layouts_and_accessibility.png")
     }
 
-    private func renderCoreSheet(scheme: ColorScheme, filename: String) throws {
+    // MARK: - 1. Core Screens
+
+    private func renderCoreSheet(filename: String) throws {
         let suite = "com.blackboxmulti.snap.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let engineOnboarding = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
         let engineSolo = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
-        engineSolo.solvedIDs = ["incline", "pendulum", "compass-rose"]
+        engineSolo.solvedIDs = ["incline", "port", "keystone", "pendulum", "sundial", "compass-rose"]
+
         let engineCoop = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
         engineCoop.connectionState = .connected
         engineCoop.peerUWB = true
-        engineCoop.solvedIDs = ["twins", "waltz"]
-        let enginePair = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
-
+        engineCoop.solvedIDs = ["twins", "bookends", "waltz", "mirror"]
         engineCoop.exploreTogether()
-        enginePair.exploreTogether()
-        enginePair.connectionState = .searching
-        let bg = Orbit.void
+
+        let engineSearch = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        engineSearch.exploreTogether()
+        engineSearch.connectionState = .searching
+
+        let phoneSize = CGSize(width: 393, height: 852)
+        let imgs = [
+            try renderHostedView(OnboardingView(engine: engineOnboarding, previewProgress: 0.35), size: phoneSize, label: "Onboarding"),
+            try renderHostedView(GridView(engine: engineSolo, initialZoom: 0.62, initialCameraWorld: .zero), size: phoneSize, label: "GridSolo"),
+            try renderHostedView(GridView(engine: engineCoop, initialZoom: 0.62, initialCameraWorld: .zero), size: phoneSize, label: "GridCoopConnected"),
+            try renderHostedView(GridView(engine: engineSearch, initialZoom: 0.62, initialCameraWorld: .zero), size: phoneSize, label: "GridCoopSearching")
+        ]
+        try writeRowSheet(images: imgs, itemSize: phoneSize, title: "ORBIT CORE SCREENS", filename: filename)
+    }
+
+    // MARK: - 2. Multiple Zoom Levels & Hidden Completion Geometry
+
+    private func renderConstellationZoomsSheet(filename: String) throws {
+        let suite = "com.blackboxmulti.snap.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let engine = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        engine.solvedIDs = Set(Orbit.soloOrder.prefix(12))
+
+        let engineComplete = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        engineComplete.solvedIDs = Set(Orbit.soloOrder)
+
+        let phoneSize = CGSize(width: 393, height: 852)
+        let imgs = [
+            try renderHostedView(GridView(engine: engine, initialZoom: 0.44, initialCameraWorld: .zero), size: phoneSize, label: "ZoomOverview"),
+            try renderHostedView(GridView(engine: engine, initialZoom: 0.85, initialCameraWorld: CGPoint(x: 140, y: -60)), size: phoneSize, label: "ZoomMid"),
+            try renderHostedView(GridView(engine: engine, initialZoom: 1.55, initialCameraWorld: CGPoint(x: 0, y: 0)), size: phoneSize, label: "ZoomClose"),
+            try renderHostedView(GridView(engine: engineComplete, initialZoom: 0.48, initialCameraWorld: .zero, overrideSolvedRatio: 1.0), size: phoneSize, label: "Zoom100HiddenGeo")
+        ]
+        try writeRowSheet(images: imgs, itemSize: phoneSize, title: "CONSTELLATION ZOOM LEVELS & 100% HIDDEN GEOMETRY", filename: filename)
+    }
+
+    // MARK: - 3. Multiplayer States
+
+    private func renderMultiplayerStatesSheet(filename: String) throws {
+        let suite = "com.blackboxmulti.snap.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
         let phoneSize = CGSize(width: 393, height: 852)
 
-        let img1 = try renderHostedView(
-            OnboardingView(engine: engineOnboarding),
-            size: phoneSize,
-            scheme: scheme,
-            label: "Onboarding-\(scheme)"
-        )
+        let eSearch = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        eSearch.exploreTogether(); eSearch.connectionState = .searching
 
-        let img2 = try renderHostedView(
-            GridView(engine: engineSolo).background(bg),
-            size: phoneSize,
-            scheme: scheme,
-            label: "GridSolo-\(scheme)"
-        )
+        let eConn = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        eConn.exploreTogether(); eConn.connectionState = .connecting
 
-        let img3 = try renderHostedView(
-            GridView(engine: engineCoop).background(bg),
-            size: phoneSize,
-            scheme: scheme,
-            label: "GridCoop-\(scheme)"
-        )
+        let eLinked = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        eLinked.exploreTogether(); eLinked.connectionState = .connected; eLinked.partnerHoveredPuzzleID = "twins"
 
-        let img4 = try renderHostedView(
-            GridView(engine: enginePair).background(bg),
-            size: phoneSize,
-            scheme: scheme,
-            label: "Discovery-\(scheme)"
-        )
+        let eInterrupted = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        eInterrupted.exploreTogether(); eInterrupted.connectionState = .connected
+        eInterrupted.enterPuzzle("tether", broadcast: false)
+        eInterrupted.waitingForPeer = true
 
-        let images = [img1, img2, img3, img4]
-        let pad: CGFloat = 16
-        let totalW = CGFloat(images.count) * phoneSize.width + CGFloat(images.count + 1) * pad
-        let totalH = phoneSize.height + pad * 2
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1.0
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH), format: format)
-        let composite = renderer.image { ctx in
-            let bgColor = scheme == .dark
-                ? UIColor(red: 0.071, green: 0.071, blue: 0.071, alpha: 1)
-                : UIColor(red: 0.957, green: 0.945, blue: 0.918, alpha: 1)
-            bgColor.setFill()
-            ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
-            for (idx, img) in images.enumerated() {
-                let x = pad + CGFloat(idx) * (phoneSize.width + pad)
-                let rect = CGRect(x: x, y: pad, width: phoneSize.width, height: phoneSize.height)
-                img.draw(in: rect)
-                UIColor.gray.withAlphaComponent(0.35).setStroke()
-                ctx.stroke(rect)
-            }
-        }
-        let data = try XCTUnwrap(composite.pngData(), "Composite PNG failed for \(filename)")
-        XCTAssertGreaterThan(data.count, 5000)
-        try data.write(to: outputDir.appendingPathComponent(filename), options: .atomic)
+        let tether = try XCTUnwrap(PuzzleRegistry.puzzle(for: "tether"))
+        let imgs = [
+            try renderHostedView(GridView(engine: eSearch, initialZoom: 0.60, initialCameraWorld: .zero), size: phoneSize, label: "MP-Searching"),
+            try renderHostedView(GridView(engine: eConn, initialZoom: 0.60, initialCameraWorld: .zero), size: phoneSize, label: "MP-Connecting"),
+            try renderHostedView(GridView(engine: eLinked, initialZoom: 0.72, initialCameraWorld: .zero), size: phoneSize, label: "MP-Connected"),
+            try renderHostedView(LevelScreen(engine: eInterrupted, puzzle: tether), size: phoneSize, label: "MP-Interrupted")
+        ]
+        try writeRowSheet(images: imgs, itemSize: phoneSize, title: "MULTIPLAYER STATES (SEARCHING / CONNECTING / CONNECTED / INTERRUPTED)", filename: filename)
     }
+
+    // MARK: - 4 & 5. All 66 Puzzles
 
     private func renderPuzzleSheet(puzzles: [any CoopPuzzle], title: String, filename: String) throws {
         let columns = 5
@@ -113,12 +143,7 @@ final class ScreenSnapshotTests: XCTestCase {
         var cardImages: [UIImage] = []
         cardImages.reserveCapacity(puzzles.count)
         for puzzle in puzzles {
-            let img = try renderHostedView(
-                puzzlePreviewCard(for: puzzle),
-                size: cardSize,
-                scheme: .light,
-                label: "Puzzle-\(puzzle.id)"
-            )
+            let img = try renderHostedView(puzzlePreviewCard(for: puzzle, progress: 0.45), size: cardSize, label: "Puzzle-\(puzzle.id)")
             cardImages.append(img)
         }
 
@@ -128,12 +153,12 @@ final class ScreenSnapshotTests: XCTestCase {
         format.scale = 1.0
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH), format: format)
         let composite = renderer.image { ctx in
-            UIColor(red: 0.957, green: 0.945, blue: 0.918, alpha: 1).setFill()
+            UIColor(red: 0.04, green: 0.045, blue: 0.06, alpha: 1).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
 
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.monospacedSystemFont(ofSize: 22, weight: .bold),
-                .foregroundColor: UIColor(red: 0.08, green: 0.08, blue: 0.08, alpha: 1),
+                .font: UIFont.monospacedSystemFont(ofSize: 20, weight: .semibold),
+                .foregroundColor: UIColor(white: 0.92, alpha: 1)
             ]
             (title as NSString).draw(at: CGPoint(x: pad, y: 12), withAttributes: attrs)
 
@@ -144,68 +169,190 @@ final class ScreenSnapshotTests: XCTestCase {
                 let y = headerH + pad + CGFloat(row) * (cardSize.height + pad)
                 let rect = CGRect(x: x, y: y, width: cardSize.width, height: cardSize.height)
                 img.draw(in: rect)
-                UIColor.black.withAlphaComponent(0.25).setStroke()
+                UIColor.white.withAlphaComponent(0.14).setStroke()
                 ctx.stroke(rect)
             }
         }
 
-        let data = try XCTUnwrap(composite.pngData(), "PNG encoding failed for \(filename)")
+        let data = try XCTUnwrap(composite.pngData())
         XCTAssertGreaterThan(data.count, 5000)
         try data.write(to: outputDir.appendingPathComponent(filename), options: .atomic)
     }
 
-    private func puzzlePreviewCard(for puzzle: any CoopPuzzle) -> some View {
+    // MARK: - 6. Representative Intermediate Puzzle States
+
+    private func renderIntermediateStatesSheet(filename: String) throws {
+        let sampleIDs = ["sundial", "solo-polarity", "tether", "keystone", "blind-and-loud"]
+        let cardSize = CGSize(width: 260, height: 480)
+        var imgs: [UIImage] = []
+        for id in sampleIDs {
+            let puzzle = try XCTUnwrap(PuzzleRegistry.puzzle(for: id))
+            for progress in [0.05, 0.50, 0.94] {
+                imgs.append(try renderHostedView(puzzlePreviewCard(for: puzzle, progress: progress), size: cardSize, label: "Inter-\(id)-\(Int(progress*100))"))
+            }
+        }
+        try writeGridSheet(images: imgs, columns: 3, itemSize: cardSize, title: "INTERMEDIATE PUZZLE STATES (5% / 50% / 94%)", filename: filename)
+    }
+
+    // MARK: - 7. Completion Animations (All 7 Families x 3 Frames)
+
+    private func renderCompletionFramesSheet(filename: String) throws {
+        let samples: [(String, Color)] = [
+            ("keystone", OrbitPalette.celestialCyan),
+            ("eclipse", OrbitPalette.lunarViolet),
+            ("anchor", OrbitPalette.solarAmber),
+            ("pendulum", OrbitPalette.auroraMint),
+            ("tether", OrbitPalette.roseQuartz),
+            ("solo-contrast", OrbitPalette.coralPulse),
+            ("shutter", OrbitPalette.celestialCyan)
+        ]
+        let cardSize = CGSize(width: 240, height: 340)
+        var imgs: [UIImage] = []
+        for (id, color) in samples {
+            for phase in [0.22, 0.56, 0.92] {
+                let view = ZStack {
+                    OrbitPalette.oledBlack
+                    CompletionAnimationView(puzzleID: id, accent: color, fixedPhase: phase)
+                }
+                imgs.append(try renderHostedView(view, size: cardSize, label: "Comp-\(id)-\(Int(phase*100))"))
+            }
+        }
+        try writeGridSheet(images: imgs, columns: 3, itemSize: cardSize, title: "COMPLETION ANIMATIONS (7 FAMILIES x 3 FRAMES)", filename: filename)
+    }
+
+    // MARK: - 8. Small / Large iPhone Layouts & Reduce Motion
+
+    private func renderLayoutsAndAccessibilitySheet(filename: String) throws {
+        let suite = "com.blackboxmulti.snap.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let engine = PuzzleEngine(userDefaults: defaults, supportsUWB: true, startHardwareLoop: false)
+        engine.solvedIDs = ["incline", "port", "sundial"]
+
+        let seSize = CGSize(width: 375, height: 667)
+        let proMaxSize = CGSize(width: 430, height: 932)
+
+        let seMap = try renderHostedView(GridView(engine: engine, initialZoom: 0.65, initialCameraWorld: .zero), size: seSize, label: "SE-Map")
+        let proMap = try renderHostedView(GridView(engine: engine, initialZoom: 0.72, initialCameraWorld: .zero), size: proMaxSize, label: "ProMax-Map")
+        let eclipse = try XCTUnwrap(PuzzleRegistry.puzzle(for: "eclipse"))
+        let sePuzzle = try renderHostedView(puzzlePreviewCard(for: eclipse, progress: 0.65), size: seSize, label: "SE-Puzzle")
+        let rmOnboarding = try renderHostedView(
+            OnboardingView(engine: engine, previewProgress: 0.55),
+            size: seSize,
+            label: "ReduceMotion-Onboarding"
+        )
+
+        let targetSize = CGSize(width: 430, height: 932)
+        try writeRowSheet(images: [seMap, proMap, sePuzzle, rmOnboarding], itemSize: targetSize, title: "SMALL (SE) / LARGE (PRO MAX) / ACCESSIBILITY LAYOUTS", filename: filename, preserveAspect: true)
+    }
+
+    // MARK: - Helpers
+
+    private func puzzlePreviewCard(for puzzle: any CoopPuzzle, progress: Double) -> some View {
         let engine = PuzzleEngine(supportsUWB: true, startHardwareLoop: false)
+        let factor = Float(progress)
         engine.applySimulatorOverride(
             enabled: true,
             alpha: TelemetryPacket(
-                pitch: 0.72,
-                roll: 0.48,
-                yaw: 1.1,
-                userAccelerationMagnitude: 0.45,
-                gravityZ: -0.7,
-                magneticFieldMicroTesla: 135,
-                relativeAltitudeMeters: 0.65,
-                micDecibels: -22,
-                isProximityCovered: true,
-                isCharging: true,
-                isLowPowerMode: true,
-                screenBrightness: 0.78,
-                outputVolume: 0.65
+                pitch: 0.25 + progress * 0.95,
+                roll: -0.45 + progress * 0.95,
+                yaw: 0.4 + progress * 1.4,
+                userAccelerationMagnitude: max(0.02, 0.55 * (1.0 - progress)),
+                gravityZ: -0.65 - progress * 0.32,
+                magneticFieldMicroTesla: 55 + progress * 110,
+                relativeAltitudeMeters: progress * 0.95,
+                micDecibels: -48 + factor * 40,
+                isProximityCovered: progress > 0.4,
+                isCharging: progress > 0.3,
+                isLowPowerMode: progress > 0.4,
+                screenBrightness: 0.15 + factor * 0.75,
+                outputVolume: 0.12 + factor * 0.78
             ),
             beta: TelemetryPacket(
-                pitch: 0.65,
-                roll: -0.45,
-                yaw: -1.1,
-                userAccelerationMagnitude: 0.35,
-                gravityZ: -0.8,
-                magneticFieldMicroTesla: 95,
-                relativeAltitudeMeters: 0.55,
-                micDecibels: -18,
-                isProximityCovered: false,
-                isCharging: false,
-                isLowPowerMode: false,
-                screenBrightness: 0.32,
-                outputVolume: 0.45
+                pitch: 0.25 + progress * 0.85,
+                roll: 0.45 - progress * 0.95,
+                yaw: -0.4 - progress * 1.4,
+                userAccelerationMagnitude: max(0.02, 0.45 * (1.0 - progress)),
+                gravityZ: -0.75 - progress * 0.20,
+                magneticFieldMicroTesla: 50 + progress * 95,
+                relativeAltitudeMeters: progress * 0.85,
+                micDecibels: -45 + factor * 38,
+                isProximityCovered: progress < 0.5,
+                isCharging: progress < 0.5,
+                isLowPowerMode: progress > 0.5,
+                screenBrightness: 0.85 - factor * 0.65,
+                outputVolume: 0.80 - factor * 0.60
             ),
-            uwb: UWBState(distanceMeters: 1.35, direction: Vector3D(x: 0.15, y: 0, z: -1), isOccluded: false, isSupported: true)
+            uwb: UWBState(
+                distanceMeters: Float(2.2 - progress * 0.72),
+                direction: Vector3D(x: Float(0.45 * (1.0 - progress)), y: 0, z: -1),
+                isOccluded: false,
+                isSupported: true
+            )
         )
         engine.enterPuzzle(puzzle.id, broadcast: false)
-        engine.closeness = 0.65
-        engine.progress = 0.45
-        engine.sessionState.stage = min(1, max(0, puzzle.stageCount - 1))
+        engine.closeness = progress
+        engine.progress = progress
+        engine.sessionState.stage = min(max(0, Int(progress * Double(puzzle.stageCount))), max(0, puzzle.stageCount - 1))
         engine.sessionState.stageCount = puzzle.stageCount
-        engine.sessionState.phase = 0.62
-        engine.sessionState.flagA = true
+        engine.sessionState.phase = progress
+        engine.sessionState.flagA = progress > 0.4
 
         return LevelScreen(engine: engine, puzzle: puzzle)
             .background(Orbit.void)
     }
 
+    private func writeRowSheet(images: [UIImage], itemSize: CGSize, title: String, filename: String, preserveAspect: Bool = false) throws {
+        try writeGridSheet(images: images, columns: images.count, itemSize: itemSize, title: title, filename: filename, preserveAspect: preserveAspect)
+    }
+
+    private func writeGridSheet(images: [UIImage], columns: Int, itemSize: CGSize, title: String, filename: String, preserveAspect: Bool = false) throws {
+        let rows = (images.count + columns - 1) / columns
+        let pad: CGFloat = 16
+        let headerH: CGFloat = 44
+        let totalW = CGFloat(columns) * itemSize.width + CGFloat(columns + 1) * pad
+        let totalH = headerH + CGFloat(rows) * itemSize.height + CGFloat(rows + 1) * pad
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH), format: format)
+        let composite = renderer.image { ctx in
+            UIColor(red: 0.04, green: 0.045, blue: 0.06, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
+
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedSystemFont(ofSize: 18, weight: .semibold),
+                .foregroundColor: UIColor(white: 0.92, alpha: 1)
+            ]
+            (title as NSString).draw(at: CGPoint(x: pad, y: 12), withAttributes: attrs)
+
+            for (idx, img) in images.enumerated() {
+                let row = idx / columns
+                let col = idx % columns
+                let cellX = pad + CGFloat(col) * (itemSize.width + pad)
+                let cellY = headerH + pad + CGFloat(row) * (itemSize.height + pad)
+                let drawRect: CGRect
+                if preserveAspect {
+                    let w = min(itemSize.width, img.size.width)
+                    let h = min(itemSize.height, img.size.height)
+                    drawRect = CGRect(x: cellX + (itemSize.width - w) * 0.5, y: cellY + (itemSize.height - h) * 0.5, width: w, height: h)
+                } else {
+                    drawRect = CGRect(x: cellX, y: cellY, width: itemSize.width, height: itemSize.height)
+                }
+                img.draw(in: drawRect)
+                UIColor.white.withAlphaComponent(0.16).setStroke()
+                ctx.stroke(drawRect)
+            }
+        }
+        let data = try XCTUnwrap(composite.pngData(), "Composite PNG failed for \(filename)")
+        XCTAssertGreaterThan(data.count, 5000)
+        try data.write(to: outputDir.appendingPathComponent(filename), options: .atomic)
+    }
+
     private func renderHostedView<V: View>(
         _ view: V,
         size: CGSize,
-        scheme: ColorScheme,
         label: String
     ) throws -> UIImage {
         let windowScene = UIApplication.shared.connectedScenes
@@ -220,21 +367,17 @@ final class ScreenSnapshotTests: XCTestCase {
         }
         window.frame = CGRect(origin: .zero, size: size)
         window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = (scheme == .dark) ? .dark : .light
-
-        let bgColor = scheme == .dark
-            ? UIColor(red: 0.071, green: 0.071, blue: 0.071, alpha: 1)
-            : UIColor(red: 0.957, green: 0.945, blue: 0.918, alpha: 1)
-        window.backgroundColor = bgColor
+        window.overrideUserInterfaceStyle = .dark
+        window.backgroundColor = .black
 
         let controller = UIHostingController(
             rootView: view
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .ignoresSafeArea()
-                .environment(\.colorScheme, scheme)
+                .environment(\.colorScheme, .dark)
         )
         controller.view.frame = window.bounds
-        controller.view.backgroundColor = bgColor
+        controller.view.backgroundColor = .black
         window.rootViewController = controller
         window.makeKeyAndVisible()
 

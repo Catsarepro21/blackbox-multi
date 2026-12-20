@@ -2,15 +2,9 @@ import SwiftUI
 import UIKit
 
 enum Orbit {
-    static let void = Color(red: 0.026, green: 0.032, blue: 0.054)
-    static let hues = [
-        Color(red: 0.38, green: 0.86, blue: 0.99),
-        Color(red: 0.99, green: 0.59, blue: 0.43),
-        Color(red: 0.68, green: 0.58, blue: 1),
-        Color(red: 0.43, green: 0.92, blue: 0.72),
-        Color(red: 1, green: 0.77, blue: 0.35),
-        Color(red: 1, green: 0.48, blue: 0.64)
-    ]
+    static let void = OrbitPalette.oledBlack
+    static let hues = OrbitPalette.ordered
+
     // Each group introduces one input before combining it with others.
     static let soloOrder = [
         "incline", "port", "keystone",
@@ -26,6 +20,7 @@ enum Orbit {
         "solo-polarity", "north-star", "flux-sweep",
         "anchor", "staircase", "morse-dash"
     ]
+
     static let duoOrder = [
         "twins", "bookends", "waltz",
         "right-angle", "mirror", "see-saw",
@@ -38,50 +33,81 @@ enum Orbit {
         "relay", "elevator", "magnetic-bridge",
         "tether", "accord", "orbit"
     ]
+
     private static func sortedLevels(_ list: [any CoopPuzzle], _ order: [String]) -> [any CoopPuzzle] {
         let ids = Set(order)
         return order.compactMap(PuzzleRegistry.puzzle(for:)) + list.filter { !ids.contains($0.id) }
     }
+
     private static let solo = sortedLevels(PuzzleRegistry.soloPuzzles, soloOrder)
     private static let together = sortedLevels(PuzzleRegistry.coopPuzzles, duoOrder)
+
     static func levels(_ duo: Bool) -> [any CoopPuzzle] { duo ? together : solo }
+
     static func tint(_ puzzle: any CoopPuzzle) -> Color {
         let duo = puzzle.mode == .coop
         let i = levels(duo).firstIndex { $0.id == puzzle.id } ?? 0
         return hues[(i / 3 + (duo ? 2 : 0)) % hues.count]
     }
+
     static func icon(_ puzzle: any CoopPuzzle) -> String {
         if let s = puzzle as? SettingsPuzzle { return s.symbols[0] }
-        let symbol = ["incline":"angle", "port":"rotate.left", "see-saw":"scalemass",
-                "equilibrium":"gyroscope", "tether":"antenna.radiowaves.left.and.right",
-                "right-angle":"triangle", "solo-polarity":"waveform.path.ecg"][puzzle.id] ?? puzzle.glyph
+        let symbol = ["incline": "angle", "port": "rotate.left", "see-saw": "scalemass",
+                      "equilibrium": "gyroscope", "tether": "antenna.radiowaves.left.and.right",
+                      "right-angle": "triangle", "solo-polarity": "waveform.path.ecg"][puzzle.id] ?? puzzle.glyph
         return UIImage(systemName: symbol) != nil ? symbol : "circle.dotted"
     }
 }
 
+/// Backward-compatible alias backed by the optimized 3-layer parallax `OrbitStarfield`.
 struct Starfield: View {
     var body: some View {
-        Canvas { context, size in
-            for i in 1...130 {
-                let x = CGFloat((i * 317 + i * i * 17) % 991) / 991 * size.width
-                let y = CGFloat((i * 137 + i * i * 23) % 997) / 997 * size.height
-                let d: CGFloat = i % 11 == 0 ? 2 : 1
-                context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)),
-                             with: .color(.white.opacity(i % 11 == 0 ? 0.24 : 0.12)))
-            }
-        }.allowsHitTesting(false).accessibilityHidden(true)
+        OrbitStarfield()
     }
 }
 
+/// Freely explorable 2D spatial constellation universe with inertial panning,
+/// gesture-centered pinch-to-zoom, soft elastic boundaries, viewport culling,
+/// hidden high-completion astronomical geometry, and seamless star-to-world transitions.
 struct GridView: View {
     let engine: PuzzleEngine
-    private var duo: Bool { engine.exploringTogether }
-    @State private var notice: String?
+    var transition: OrbitTransitionCoordinator? = nil
+    var initialZoom: CGFloat? = nil
+    var initialCameraWorld: CGPoint? = nil
+    var overrideSolvedRatio: Double? = nil
+
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
+
+    @AppStorage("orbit.cam.solo.x") private var savedSoloX: Double = 0
+    @AppStorage("orbit.cam.solo.y") private var savedSoloY: Double = 0
+    @AppStorage("orbit.cam.solo.zoom") private var savedSoloZoom: Double = 0.72
+    @AppStorage("orbit.cam.duo.x") private var savedDuoX: Double = 0
+    @AppStorage("orbit.cam.duo.y") private var savedDuoY: Double = 0
+    @AppStorage("orbit.cam.duo.zoom") private var savedDuoZoom: Double = 0.72
+
+    @State private var cameraWorld: CGPoint = .zero
+    @State private var zoom: CGFloat = 0.72
+    @State private var velocity: CGSize = .zero
+    @State private var isDragging = false
+    @State private var dragStartCamera: CGPoint = .zero
+    @State private var dragLastLocation: CGPoint? = nil
+    @State private var dragLastTime: Date? = nil
+    @State private var pinchStartZoom: CGFloat? = nil
+    @State private var pinchStartCamera: CGPoint? = nil
+    @State private var notice: String?
+    @State private var pressedStarID: String? = nil
+    @State private var inertiaTask: Task<Void, Never>? = nil
+    @State private var didRestoreCamera = false
+    @State private var ambientPhase: Double = 0
+
+    private var duo: Bool { engine.exploringTogether }
     private var linked: Bool { engine.connectionState == .connected }
     private var levels: [any CoopPuzzle] { Orbit.levels(duo) }
+    private var minZoom: CGFloat { 0.40 }
+    private var maxZoom: CGFloat { 1.90 }
 
-    // Alternate the constellation direction every six puzzles.
+    /// Preserved static layout helper for backward compatibility with `OrbitTests.testMapCoverageAndTapSpacing`.
     static func point(_ i: Int, width: CGFloat, height: CGFloat) -> CGPoint {
         let coordinates: [(CGFloat, CGFloat)] = [
             (0.16, 0.32), (0.40, 0.16), (0.38, 0.54),
@@ -93,121 +119,711 @@ struct GridView: View {
                        y: (CGFloat(band) + p.1) * height)
     }
 
+    private var solvedRatio: Double {
+        if let overrideSolvedRatio { return OrbitDraw.clamp01(overrideSolvedRatio) }
+        let total = max(1, levels.count)
+        let count = levels.filter { engine.solvedIDs.contains($0.id) }.count
+        return Double(count) / Double(total)
+    }
+
     var body: some View {
+        let items = levels
+        let graph = ConstellationLayout.buildGraph(for: items.map(\.id), duo: duo)
+        let levelByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+
         GeometryReader { geo in
-            let width = min(geo.size.width, 460)
-            let rows = max(1, (levels.count + 5) / 6)
-            let height = max(192, min(290, (geo.size.height - 100) / CGFloat(rows)))
-            VStack(spacing: 0) {
-                ScrollView(.vertical, showsIndicators: false) {
-                    sky(width, height)
-                        .opacity(duo && !linked && !engine.isSimulatorOverrideEnabled ? 0.48 : 1)
-                        .animation(reduced ? nil : .easeOut(duration: 0.7), value: linked)
-                        .frame(width: width, height: height * CGFloat(rows))
-                        .padding(.vertical, 10)
+            let viewport = geo.size
+            let effectiveZoom = max(minZoom * 0.85, min(maxZoom * 1.1, zoom))
+            let isCoopDimmed = duo && !linked && !engine.isSimulatorOverrideEnabled
+
+            ZStack {
+                // 3-layer parallax starfield on true OLED black
+                OrbitStarfield(
+                    parallaxOffset: CGSize(width: -cameraWorld.x * effectiveZoom, height: -cameraWorld.y * effectiveZoom),
+                    zoom: effectiveZoom,
+                    tint: duo ? OrbitPalette.roseQuartz : OrbitPalette.celestialCyan
+                )
+                .ignoresSafeArea()
+
+                // Spatial constellation sky canvas (culls offscreen nodes & filaments)
+                TimelineView(.animation(
+                    minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced, active: scenePhase == .active, idle: true),
+                    paused: OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced, stationary: !isCoopDimmed && transition?.recentlySolvedPuzzleID == nil && engine.partnerHoveredPuzzleID == nil && solvedRatio == 0)
+                )) { clock in
+                    let t = reduced ? 0.0 : clock.date.timeIntervalSinceReferenceDate
+                    Canvas { context, size in
+                        drawConstellationSky(
+                            context: &context,
+                            size: size,
+                            graph: graph,
+                            levelByID: levelByID,
+                            time: t,
+                            zoom: effectiveZoom,
+                            isCoopDimmed: isCoopDimmed
+                        )
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
-                .id(duo)
-                .frame(maxWidth: .infinity)
-                .scrollBounceBehavior(.basedOnSize)
-                .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom)
-                    .overlay(Rectangle().padding(.vertical, 12)))
-                controls.padding(.vertical, 10)
+
+                // Interactive hit targets only for nodes visible in the viewport (culled)
+                let visibleRect = visibleWorldRect(viewport: viewport, zoom: effectiveZoom, margin: 110)
+                ForEach(graph.nodes) { node in
+                    if visibleRect.contains(node.position), let level = levelByID[node.id] {
+                        let screenPt = worldToScreen(node.position, viewport: viewport, zoom: effectiveZoom)
+                        let repelledPt = repelledPosition(for: node, screenPt: screenPt, viewport: viewport, graph: graph, zoom: effectiveZoom)
+                        let state = ConstellationLayout.nodeState(
+                            for: level,
+                            clusterIndex: node.clusterIndex,
+                            solvedIDs: engine.solvedIDs,
+                            canPlay: engine.canPlay(level),
+                            isCoopLocked: isCoopDimmed,
+                            zoom: effectiveZoom
+                        )
+                        let hitSize = max(44, (node.isMajor ? 56 : 48) * min(1.25, max(0.78, effectiveZoom)))
+
+                        Button {
+                            handleStarTap(level: level, node: node, screenPoint: repelledPt, viewport: viewport)
+                        } label: {
+                            Color.clear
+                                .frame(width: hitSize, height: hitSize)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .position(repelledPt)
+                        .accessibilityLabel(level.levelTitle)
+                        .accessibilityValue(accessibilityValue(for: state))
+                    }
+                }
+
+                // Ambient multiplayer discovery aura when in Co-op mode and searching/connecting
+                if duo && !linked && !engine.isSimulatorOverrideEnabled {
+                    MultiplayerSkyAura(state: engine.connectionState)
+                        .allowsHitTesting(false)
+                }
+
+                // Minimalist floating bottom control capsule
+                VStack {
+                    Spacer()
+                    controls(viewport: viewport, graph: graph)
+                        .padding(.bottom, max(14, geo.safeAreaInsets.bottom > 0 ? 6 : 16))
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(panGesture(bounds: graph.worldBounds, viewport: viewport))
+            .simultaneousGesture(pinchGesture(bounds: graph.worldBounds, viewport: viewport))
+            .onTapGesture(count: 2) {
+                toggleOverviewZoom(bounds: graph.worldBounds)
+            }
+            .onAppear {
+                restoreOrCenterCamera(graph: graph)
+            }
+            .onChange(of: duo) { _, _ in
+                stopInertia()
+                didRestoreCamera = false
+                restoreOrCenterCamera(graph: ConstellationLayout.buildGraph(for: Orbit.levels(duo).map(\.id), duo: duo))
+            }
+            .onDisappear {
+                stopInertia()
+                persistCamera()
             }
         }
-        .background(Starfield().ignoresSafeArea())
-        .foregroundStyle(.white)
+        .foregroundStyle(OrbitPalette.starlight)
         .sensoryFeedback(.success, trigger: linked) { _, connected in connected }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK") { notice = nil }
         }
     }
 
-    private func sky(_ width: CGFloat, _ height: CGFloat) -> some View {
-        let items = levels
-        let points = items.indices.map { Self.point($0, width: width, height: height) }
-        return ZStack(alignment: .topLeading) {
-            Canvas { context, _ in
-                for i in items.indices {
-                    let ink = Orbit.tint(items[i])
-                    let p = points[i]
-                    if i % 3 == 1 {
-                        let r = CGRect(x: p.x - 128, y: p.y - 128, width: 256, height: 256)
-                        context.fill(Path(ellipseIn: r), with: .radialGradient(
-                            Gradient(colors: [ink.opacity(0.10), .clear]), center: p, startRadius: 0, endRadius: 128))
-                    }
-                    if i > 0 {
-                        var path = Path()
-                        path.move(to: points[i - 1])
-                        path.addLine(to: p)
-                        let bridge = i % 3 == 0
-                        context.stroke(path, with: .color(bridge ? .white.opacity(0.19) : ink.opacity(0.38)),
-                                       style: StrokeStyle(lineWidth: 1, dash: bridge ? [2, 6] : []))
-                    }
-                    if i % 3 == 2 {
-                        var arc = Path()
-                        arc.move(to: points[i - 2])
-                        arc.addLine(to: p)
-                        context.stroke(arc, with: .color(ink.opacity(0.23)), lineWidth: 1)
-                    }
+    // MARK: - Coordinate Space & Viewport Culling
+
+    private func worldToScreen(_ world: CGPoint, viewport: CGSize, zoom: CGFloat) -> CGPoint {
+        CGPoint(
+            x: (world.x - cameraWorld.x) * zoom + viewport.width * 0.5,
+            y: (world.y - cameraWorld.y) * zoom + viewport.height * 0.5
+        )
+    }
+
+    private func visibleWorldRect(viewport: CGSize, zoom: CGFloat, margin: CGFloat) -> CGRect {
+        let halfW = (viewport.width * 0.5 + margin) / max(0.2, zoom)
+        let halfH = (viewport.height * 0.5 + margin) / max(0.2, zoom)
+        return CGRect(
+            x: cameraWorld.x - halfW,
+            y: cameraWorld.y - halfH,
+            width: halfW * 2,
+            height: halfH * 2
+        )
+    }
+
+    private func repelledPosition(
+        for node: ConstellationLayout.PlacedNode,
+        screenPt: CGPoint,
+        viewport: CGSize,
+        graph: ConstellationLayout.MapGraph,
+        zoom: CGFloat
+    ) -> CGPoint {
+        guard !reduced,
+              let selectedID = transition?.selectedStarID ?? pressedStarID,
+              selectedID != node.id,
+              let selectedNode = graph.nodes.first(where: { $0.id == selectedID }) else {
+            return screenPt
+        }
+        let selScreen = worldToScreen(selectedNode.position, viewport: viewport, zoom: zoom)
+        let dx = screenPt.x - selScreen.x
+        let dy = screenPt.y - selScreen.y
+        let dist = hypot(dx, dy)
+        guard dist > 1 && dist < 240 else { return screenPt }
+        let push = (1.0 - dist / 240.0) * 26.0
+        return CGPoint(x: screenPt.x + (dx / dist) * push, y: screenPt.y + (dy / dist) * push)
+    }
+
+    // MARK: - Canvas Rendering
+
+    private func drawConstellationSky(
+        context: inout GraphicsContext,
+        size: CGSize,
+        graph: ConstellationLayout.MapGraph,
+        levelByID: [String: any CoopPuzzle],
+        time: TimeInterval,
+        zoom: CGFloat,
+        isCoopDimmed: Bool
+    ) {
+        let visible = visibleWorldRect(viewport: size, zoom: zoom, margin: 160)
+        let originScreen = worldToScreen(.zero, viewport: size, zoom: zoom)
+
+        // 1. Hidden Astronomical Geometry (unlocks progressively as completion increases)
+        drawHiddenCompletionGeometry(
+            context: &context,
+            origin: originScreen,
+            zoom: zoom,
+            ratio: solvedRatio,
+            time: time,
+            duo: duo
+        )
+
+        // 2. Subtle cluster atmospheric nebula washes (culled to viewport)
+        let clusterCount = (graph.nodes.count + 2) / 3
+        for c in 0..<clusterCount {
+            let center = ConstellationLayout.clusterCenter(index: c, duo: duo)
+            guard visible.insetBy(dx: -200, dy: -200).contains(center) else { continue }
+            let sc = worldToScreen(center, viewport: size, zoom: zoom)
+            let accent = OrbitPalette.ordered[(c + (duo ? 2 : 0)) % OrbitPalette.ordered.count]
+            let r = 175 * zoom
+            let dimFactor = isCoopDimmed ? 0.45 : 1.0
+            OrbitDraw.radialBloom(&context, center: sc, radius: r, color: accent, intensity: 0.075 * dimFactor)
+        }
+
+        // 3. Constellation Filaments & Animated Completed Connections (culled)
+        for filament in graph.filaments {
+            let a = graph.nodes[filament.fromIndex]
+            let b = graph.nodes[filament.toIndex]
+            guard visible.contains(a.position) || visible.contains(b.position) else { continue }
+
+            let pa = repelledPosition(for: a, screenPt: worldToScreen(a.position, viewport: size, zoom: zoom), viewport: size, graph: graph, zoom: zoom)
+            let pb = repelledPosition(for: b, screenPt: worldToScreen(b.position, viewport: size, zoom: zoom), viewport: size, graph: graph, zoom: zoom)
+
+            let aSolved = engine.solvedIDs.contains(a.id)
+            let bSolved = engine.solvedIDs.contains(b.id)
+            let bothSolved = aSolved && bSolved
+            let eitherSolved = aSolved || bSolved
+
+            var line = Path()
+            line.move(to: pa)
+            line.addLine(to: pb)
+
+            let alphaScale = isCoopDimmed ? 0.35 : 1.0
+            if filament.isBridge {
+                let opacity = (bothSolved ? 0.34 : 0.14) * alphaScale
+                context.stroke(line, with: .color(OrbitPalette.starlight.opacity(opacity)),
+                               style: StrokeStyle(lineWidth: 0.9, dash: [2, 7]))
+            } else if bothSolved {
+                OrbitDraw.luminousStroke(
+                    &context,
+                    path: line,
+                    color: filament.accent.opacity(0.72 * alphaScale),
+                    lineWidth: max(1.2, 1.5 * min(1.3, zoom)),
+                    glowWidth: 6.5,
+                    glowOpacity: 0.18 * alphaScale
+                )
+                // Traveling light pulse along completed constellation filament
+                if !reduced {
+                    let phase = (time * 0.38 + OrbitDraw.hash01(filament.fromIndex * 13 + filament.toIndex)).truncatingRemainder(dividingBy: 1.0)
+                    let pulsePt = CGPoint(x: pa.x + (pb.x - pa.x) * CGFloat(phase), y: pa.y + (pb.y - pa.y) * CGFloat(phase))
+                    OrbitDraw.celestialBody(&context, center: pulsePt, radius: 2.3 * min(1.2, zoom), color: filament.accent, bloomScale: 2.4, bloomIntensity: 0.28 * alphaScale)
                 }
-            }.accessibilityHidden(true)
-            ForEach(items.indices, id: \.self) { i in
-                star(items[i], major: i % 3 == 1).position(points[i])
+            } else {
+                let opacity = (eitherSolved ? 0.36 : 0.22) * alphaScale
+                context.stroke(line, with: .color(filament.accent.opacity(opacity)), style: StrokeStyle(lineWidth: 1.0))
             }
+        }
+
+        // 4. Individual Puzzle Stars (4 distinct states: solved, available, unavailable, undiscovered)
+        for node in graph.nodes {
+            guard visible.contains(node.position), let level = levelByID[node.id] else { continue }
+            let rawPt = worldToScreen(node.position, viewport: size, zoom: zoom)
+            let pt = repelledPosition(for: node, screenPt: rawPt, viewport: size, graph: graph, zoom: zoom)
+            let state = ConstellationLayout.nodeState(
+                for: level,
+                clusterIndex: node.clusterIndex,
+                solvedIDs: engine.solvedIDs,
+                canPlay: engine.canPlay(level),
+                isCoopLocked: isCoopDimmed,
+                zoom: zoom
+            )
+            let isSelected = (transition?.selectedStarID == node.id) || (pressedStarID == node.id)
+            let isPartnerHovered = (engine.partnerHoveredPuzzleID == node.id)
+            let isRecentlySolved = (transition?.recentlySolvedPuzzleID == node.id)
+
+            drawStarNode(
+                context: &context,
+                node: node,
+                center: pt,
+                state: state,
+                zoom: zoom,
+                time: time,
+                isSelected: isSelected,
+                isPartnerHovered: isPartnerHovered,
+                isRecentlySolved: isRecentlySolved
+            )
         }
     }
 
-    private func star(_ level: any CoopPuzzle, major: Bool) -> some View {
-        let ink = Orbit.tint(level)
-        let done = engine.solvedIDs.contains(level.id)
-        let size: CGFloat = major ? 52 : 42
-        return Button {
-            if duo && !linked && !engine.isSimulatorOverrideEnabled {
-                engine.triggerLockedFeedback()
-                if engine.connectionState == .idle { engine.exploreTogether() }
-            } else if !engine.canPlay(level) {
-                notice = "Both phones need Ultra Wideband."
-            } else { engine.chooseStar(level.id) }
-        } label: {
-            ZStack {
-                if major || done {
-                    Circle().stroke(ink.opacity(done ? 0.52 : 0.24), lineWidth: 1)
-                        .frame(width: size + 10, height: size + 10)
-                }
-                Circle().fill(Orbit.void).frame(width: size, height: size)
-                Circle().fill(ink.opacity(done ? 1 : 0.075)).frame(width: size, height: size)
-                    .overlay(Circle().stroke(ink, lineWidth: major ? 1.8 : 1.3))
-                Image(systemName: Orbit.icon(level))
-                    .font(.system(size: major ? 20 : 16, weight: .medium))
-                    .foregroundStyle(done ? Orbit.void : ink)
-                if done {
-                    Image(systemName: "checkmark.circle.fill").font(.caption)
-                        .foregroundStyle(.white, Orbit.void).offset(x: size * 0.37, y: -size * 0.37)
-                }
-            }.frame(width: 56, height: 56).contentShape(Circle())
-        }.buttonStyle(.plain)
-        .accessibilityLabel(level.levelTitle).accessibilityValue(done ? "Solved" : "Unsolved")
+    private func drawStarNode(
+        context: inout GraphicsContext,
+        node: ConstellationLayout.PlacedNode,
+        center: CGPoint,
+        state: ConstellationLayout.NodeState,
+        zoom: CGFloat,
+        time: TimeInterval,
+        isSelected: Bool,
+        isPartnerHovered: Bool,
+        isRecentlySolved: Bool
+    ) {
+        let scale = min(1.35, max(0.62, zoom))
+        let baseRadius: CGFloat = (node.isMajor ? 22 : 17.5) * scale * (isSelected ? 1.18 : 1.0)
+        let accent = node.accent
+        let breathe = reduced ? 0.0 : sin(time * 1.4 + Double(node.index) * 0.7) * 0.5 + 0.5
+
+        // Partner hover ring in co-op
+        if isPartnerHovered {
+            let hoverR = baseRadius + 10 * scale + CGFloat(breathe) * 3
+            OrbitDraw.luminousStroke(
+                &context,
+                path: Path(ellipseIn: CGRect(x: center.x - hoverR, y: center.y - hoverR, width: hoverR * 2, height: hoverR * 2)),
+                color: OrbitPalette.roseQuartz.opacity(0.75),
+                lineWidth: 1.2,
+                glowOpacity: 0.22,
+                dash: [4, 4]
+            )
+        }
+
+        switch state {
+        case .solved:
+            // Permanent luminous transformation: radiant bloom, precision outer orbital ring, filled jewel core
+            OrbitDraw.radialBloom(&context, center: center, radius: baseRadius * (isRecentlySolved ? 2.8 : 2.1), color: accent, intensity: isRecentlySolved ? 0.36 : 0.24)
+
+            let orbitR = baseRadius + 6.5 * scale
+            OrbitDraw.astrolabeRing(&context, center: center, radius: orbitR, color: accent.opacity(0.45), ticks: node.isMajor ? 8 : 4, tickLength: 2.5 * scale, lineWidth: 0.85)
+
+            // Orbiting solved satellite pip
+            let satAngle = (reduced ? 0.4 : time * 0.55) + Double(node.index) * 1.1
+            let sat = CGPoint(x: center.x + CGFloat(cos(satAngle)) * orbitR, y: center.y + CGFloat(sin(satAngle)) * orbitR)
+            context.fill(Path(ellipseIn: CGRect(x: sat.x - 2.0 * scale, y: sat.y - 2.0 * scale, width: 4.0 * scale, height: 4.0 * scale)),
+                         with: .color(OrbitPalette.starlight))
+
+            let bodyRect = CGRect(x: center.x - baseRadius, y: center.y - baseRadius, width: baseRadius * 2, height: baseRadius * 2)
+            context.fill(Path(ellipseIn: bodyRect), with: .color(accent))
+            OrbitDraw.luminousStroke(&context, path: Path(ellipseIn: bodyRect), color: OrbitPalette.starlight.opacity(0.65), lineWidth: 1.1, glowOpacity: 0.14)
+
+            // Inverted OLED-black mathematical glyph inside solved star
+            OrbitGlyph.draw(for: node.id, in: &context, center: center, radius: baseRadius * 0.58, color: OrbitPalette.oledBlack)
+
+        case .available:
+            // Crisp dark obsidian core with luminous wireframe ring and custom geometric glyph
+            OrbitDraw.radialBloom(&context, center: center, radius: baseRadius * 1.75, color: accent, intensity: 0.12 + breathe * 0.06)
+
+            if node.isMajor || isSelected {
+                let outerR = baseRadius + 6.0 * scale
+                context.stroke(
+                    Path(ellipseIn: CGRect(x: center.x - outerR, y: center.y - outerR, width: outerR * 2, height: outerR * 2)),
+                    with: .color(accent.opacity(isSelected ? 0.65 : 0.26)),
+                    style: StrokeStyle(lineWidth: 0.9)
+                )
+            }
+
+            let bodyRect = CGRect(x: center.x - baseRadius, y: center.y - baseRadius, width: baseRadius * 2, height: baseRadius * 2)
+            context.fill(Path(ellipseIn: bodyRect), with: .color(OrbitPalette.obsidian))
+            OrbitDraw.luminousStroke(
+                &context,
+                path: Path(ellipseIn: bodyRect),
+                color: accent.opacity(isSelected ? 1.0 : 0.88),
+                lineWidth: node.isMajor ? 1.6 : 1.25,
+                glowWidth: isSelected ? 8.0 : 5.0,
+                glowOpacity: isSelected ? 0.30 : 0.16
+            )
+
+            OrbitGlyph.draw(for: node.id, in: &context, center: center, radius: baseRadius * 0.56, color: accent.opacity(0.95))
+
+        case .unavailable:
+            // Muted geometric silhouette with fractured dashed outer ring
+            let bodyRect = CGRect(x: center.x - baseRadius, y: center.y - baseRadius, width: baseRadius * 2, height: baseRadius * 2)
+            context.fill(Path(ellipseIn: bodyRect), with: .color(OrbitPalette.oledBlack.opacity(0.92)))
+            context.stroke(
+                Path(ellipseIn: bodyRect),
+                with: .color(accent.opacity(0.32)),
+                style: StrokeStyle(lineWidth: 1.0, dash: [3, 4])
+            )
+            OrbitGlyph.draw(for: node.id, in: &context, center: center, radius: baseRadius * 0.52, color: accent.opacity(0.34))
+
+        case .undiscovered:
+            // Veiled distant starlight point that blooms as player progresses or zooms in
+            let r = baseRadius * 0.52
+            OrbitDraw.radialBloom(&context, center: center, radius: r * 2.6, color: accent, intensity: 0.14 + breathe * 0.05)
+            let ringRect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+            context.fill(Path(ellipseIn: ringRect), with: .color(OrbitPalette.obsidian))
+            context.stroke(Path(ellipseIn: ringRect), with: .color(OrbitPalette.starlight.opacity(0.35)), style: StrokeStyle(lineWidth: 1.0))
+            context.fill(Path(ellipseIn: CGRect(x: center.x - 2.2 * scale, y: center.y - 2.2 * scale, width: 4.4 * scale, height: 4.4 * scale)),
+                         with: .color(accent.opacity(0.75)))
+        }
     }
 
-    private var controls: some View {
-        HStack(spacing: 5) {
+    private func drawHiddenCompletionGeometry(
+        context: inout GraphicsContext,
+        origin: CGPoint,
+        zoom: CGFloat,
+        ratio: Double,
+        time: TimeInterval,
+        duo: Bool
+    ) {
+        let baseTint = duo ? OrbitPalette.roseQuartz : OrbitPalette.celestialCyan
+
+        // Always-present faint astronomical coordinate origin ring
+        OrbitDraw.astrolabeRing(&context, center: origin, radius: 145 * zoom, color: OrbitPalette.starlight.opacity(0.05), ticks: 12, tickLength: 4 * zoom, lineWidth: 0.7)
+
+        // Milestone 1 (>= 15%): Inner sacred geometry ring
+        if ratio >= 0.15 {
+            let alpha = min(1.0, (ratio - 0.15) / 0.20) * 0.14
+            OrbitDraw.astrolabeRing(&context, center: origin, radius: 340 * zoom, color: baseTint.opacity(alpha), ticks: 24, tickLength: 5 * zoom, lineWidth: 0.8)
+        }
+
+        // Milestone 2 (>= 40%): Golden-ratio inclined orbital ellipses
+        if ratio >= 0.40 {
+            let alpha = min(1.0, (ratio - 0.40) / 0.25) * 0.16
+            for tilt in [-0.42, 0.42] {
+                var ctx = context
+                ctx.translateBy(x: origin.x, y: origin.y)
+                ctx.rotate(by: .radians(tilt))
+                let rx = 560 * zoom
+                let ry = 240 * zoom
+                ctx.stroke(Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)),
+                           with: .color(OrbitPalette.solarAmber.opacity(alpha)), style: StrokeStyle(lineWidth: 0.85, dash: [4, 8]))
+            }
+        }
+
+        // Milestone 3 (>= 70%): Outer celestial meridian & harmonic octagon
+        if ratio >= 0.70 {
+            let alpha = min(1.0, (ratio - 0.70) / 0.25) * 0.18
+            let poly = OrbitDraw.polygonPath(center: origin, radius: 640 * zoom, sides: 8, rotation: reduced ? 0 : time * 0.02)
+            context.stroke(poly, with: .color(baseTint.opacity(alpha)), style: StrokeStyle(lineWidth: 0.9))
+        }
+
+        // Milestone 4 (100%): Full luminous crown bloom at origin
+        if ratio >= 0.999 {
+            OrbitDraw.radialBloom(&context, center: origin, radius: 220 * zoom, color: OrbitPalette.solarAmber, intensity: 0.14)
+        }
+    }
+
+    // MARK: - Gestures (Inertial Pan, Gesture-Centered Pinch, Soft Elastic Bounds)
+
+    private func panGesture(bounds: CGRect, viewport: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { value in
+                stopInertia()
+                if !isDragging {
+                    isDragging = true
+                    dragStartCamera = cameraWorld
+                    dragLastLocation = value.location
+                    dragLastTime = value.time
+                }
+                let rawX = dragStartCamera.x - value.translation.width / max(0.25, zoom)
+                let rawY = dragStartCamera.y - value.translation.height / max(0.25, zoom)
+                cameraWorld = applyElasticBounds(CGPoint(x: rawX, y: rawY), bounds: bounds)
+
+                if let prevLoc = dragLastLocation, let prevTime = dragLastTime {
+                    let dt = max(0.008, value.time.timeIntervalSince(prevTime))
+                    let vx = (value.location.x - prevLoc.x) / dt / max(0.25, zoom)
+                    let vy = (value.location.y - prevLoc.y) / dt / max(0.25, zoom)
+                    velocity = CGSize(width: -vx * 0.6 + velocity.width * 0.4,
+                                      height: -vy * 0.6 + velocity.height * 0.4)
+                }
+                dragLastLocation = value.location
+                dragLastTime = value.time
+            }
+            .onEnded { _ in
+                isDragging = false
+                dragLastLocation = nil
+                dragLastTime = nil
+                startInertiaAndElasticSettle(bounds: bounds)
+            }
+    }
+
+    private func pinchGesture(bounds: CGRect, viewport: CGSize) -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                stopInertia()
+                if pinchStartZoom == nil {
+                    pinchStartZoom = zoom
+                    pinchStartCamera = cameraWorld
+                }
+                guard let startZoom = pinchStartZoom, let startCam = pinchStartCamera else { return }
+                let proposedZoom = startZoom * value.magnification
+                let clampedZoom = max(minZoom * 0.85, min(maxZoom * 1.12, proposedZoom))
+
+                // Keep the world point under the pinch anchor stationary while zooming
+                let anchorOffsetX = (value.startAnchor.x - 0.5) * viewport.width
+                let anchorOffsetY = (value.startAnchor.y - 0.5) * viewport.height
+                let worldAnchorX = startCam.x + anchorOffsetX / startZoom
+                let worldAnchorY = startCam.y + anchorOffsetY / startZoom
+
+                zoom = clampedZoom
+                let nextCam = CGPoint(
+                    x: worldAnchorX - anchorOffsetX / clampedZoom,
+                    y: worldAnchorY - anchorOffsetY / clampedZoom
+                )
+                cameraWorld = applyElasticBounds(nextCam, bounds: bounds)
+            }
+            .onEnded { _ in
+                pinchStartZoom = nil
+                pinchStartCamera = nil
+                let targetZoom = max(minZoom, min(maxZoom, zoom))
+                let clampedCam = hardClamp(cameraWorld, bounds: bounds)
+                withAnimation(reduced ? nil : .spring(response: 0.42, dampingFraction: 0.86)) {
+                    zoom = targetZoom
+                    cameraWorld = clampedCam
+                }
+                persistCamera()
+            }
+    }
+
+    private func applyElasticBounds(_ point: CGPoint, bounds: CGRect) -> CGPoint {
+        func elastic(_ v: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+            if v < low { return low - (low - v) * 0.28 }
+            if v > high { return high + (v - high) * 0.28 }
+            return v
+        }
+        return CGPoint(x: elastic(point.x, bounds.minX, bounds.maxX),
+                       y: elastic(point.y, bounds.minY, bounds.maxY))
+    }
+
+    private func hardClamp(_ point: CGPoint, bounds: CGRect) -> CGPoint {
+        CGPoint(x: max(bounds.minX, min(bounds.maxX, point.x)),
+                y: max(bounds.minY, min(bounds.maxY, point.y)))
+    }
+
+    private func startInertiaAndElasticSettle(bounds: CGRect) {
+        stopInertia()
+        let speed = hypot(velocity.width, velocity.height)
+        if reduced || speed < 40 {
+            let settled = hardClamp(cameraWorld, bounds: bounds)
+            withAnimation(reduced ? nil : .spring(response: 0.45, dampingFraction: 0.85)) {
+                cameraWorld = settled
+            }
+            persistCamera()
+            return
+        }
+
+        inertiaTask = Task { @MainActor in
+            var vx = velocity.width
+            var vy = velocity.height
+            let dt: CGFloat = 1.0 / 60.0
+            let friction: CGFloat = 0.92
+            while !Task.isCancelled && hypot(vx, vy) > 18 {
+                let next = CGPoint(x: cameraWorld.x + vx * dt, y: cameraWorld.y + vy * dt)
+                cameraWorld = applyElasticBounds(next, bounds: bounds)
+                vx *= friction
+                vy *= friction
+                if next.x < bounds.minX || next.x > bounds.maxX { vx *= 0.65 }
+                if next.y < bounds.minY || next.y > bounds.maxY { vy *= 0.65 }
+                try? await Task.sleep(nanoseconds: 16_666_666)
+            }
+            guard !Task.isCancelled else { return }
+            let settled = hardClamp(cameraWorld, bounds: bounds)
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                cameraWorld = settled
+            }
+            velocity = .zero
+            persistCamera()
+        }
+    }
+
+    private func stopInertia() {
+        inertiaTask?.cancel()
+        inertiaTask = nil
+    }
+
+    private func toggleOverviewZoom(bounds: CGRect) {
+        stopInertia()
+        let isZoomedOut = zoom < 0.64
+        withAnimation(reduced ? nil : .spring(response: 0.52, dampingFraction: 0.86)) {
+            zoom = isZoomedOut ? 1.05 : 0.48
+            if !isZoomedOut {
+                cameraWorld = .zero
+            } else {
+                cameraWorld = hardClamp(cameraWorld, bounds: bounds)
+            }
+        }
+        persistCamera()
+    }
+
+    // MARK: - Star Selection & Persistence
+
+    private func handleStarTap(level: any CoopPuzzle, node: ConstellationLayout.PlacedNode, screenPoint: CGPoint, viewport: CGSize) {
+        stopInertia()
+        if duo && !linked && !engine.isSimulatorOverrideEnabled {
+            engine.triggerLockedFeedback()
+            if engine.connectionState == .idle { engine.exploreTogether() }
+            return
+        }
+        if !engine.canPlay(level) {
+            notice = "Both phones need Ultra Wideband."
+            return
+        }
+
+        let anchorUnit = CGPoint(
+            x: viewport.width > 1 ? screenPoint.x / viewport.width : 0.5,
+            y: viewport.height > 1 ? screenPoint.y / viewport.height : 0.5
+        )
+        persistCamera(overrideTarget: node.position)
+
+        if reduced {
+            transition?.beginEntering(puzzleID: level.id, anchorUnit: anchorUnit, accent: node.accent)
+            engine.chooseStar(level.id)
+            return
+        }
+
+        // Tactile star pulse + camera focus glide into the puzzle world
+        pressedStarID = level.id
+        transition?.beginEntering(puzzleID: level.id, anchorUnit: anchorUnit, accent: node.accent)
+        withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
+            cameraWorld = node.position
+            zoom = max(zoom, 1.25)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(210))
+            engine.chooseStar(level.id)
+            pressedStarID = nil
+        }
+    }
+
+    private func restoreOrCenterCamera(graph: ConstellationLayout.MapGraph) {
+        if let initialZoom {
+            zoom = initialZoom
+        }
+        if let initialCameraWorld {
+            cameraWorld = initialCameraWorld
+            didRestoreCamera = true
+            return
+        }
+        guard !didRestoreCamera else { return }
+        didRestoreCamera = true
+
+        if let lastID = transition?.lastPlayedPuzzleID,
+           let node = graph.nodes.first(where: { $0.id == lastID }) {
+            cameraWorld = node.position
+            zoom = CGFloat(duo ? savedDuoZoom : savedSoloZoom)
+            if zoom < 0.65 { zoom = 0.85 }
+        } else if duo {
+            cameraWorld = CGPoint(x: savedDuoX, y: savedDuoY)
+            zoom = CGFloat(max(Double(minZoom), min(Double(maxZoom), savedDuoZoom)))
+        } else {
+            cameraWorld = CGPoint(x: savedSoloX, y: savedSoloY)
+            zoom = CGFloat(max(Double(minZoom), min(Double(maxZoom), savedSoloZoom)))
+        }
+    }
+
+    private func persistCamera(overrideTarget: CGPoint? = nil) {
+        guard initialZoom == nil && initialCameraWorld == nil else { return }
+        let pt = overrideTarget ?? cameraWorld
+        if duo {
+            savedDuoX = Double(pt.x)
+            savedDuoY = Double(pt.y)
+            savedDuoZoom = Double(zoom)
+        } else {
+            savedSoloX = Double(pt.x)
+            savedSoloY = Double(pt.y)
+            savedSoloZoom = Double(zoom)
+        }
+    }
+
+    private func accessibilityValue(for state: ConstellationLayout.NodeState) -> String {
+        switch state {
+        case .solved: return "Solved"
+        case .available: return "Unsolved"
+        case .unavailable: return "Unavailable"
+        case .undiscovered: return "Distant star"
+        }
+    }
+
+    // MARK: - Minimalist Floating Control Capsule
+
+    private func controls(viewport: CGSize, graph: ConstellationLayout.MapGraph) -> some View {
+        HStack(spacing: 6) {
             ForEach([false, true], id: \.self) { mode in
                 Button {
-                    withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) {
+                    withAnimation(reduced ? nil : .spring(response: 0.36, dampingFraction: 0.85)) {
                         if mode { engine.exploreTogether() }
                         else if duo { engine.stopPairing() }
                     }
                 } label: {
-                    Image(systemName: mode ? "person.2.fill" : "person.fill")
-                        .foregroundStyle(duo == mode ? Orbit.void : Color.white.opacity(0.6))
-                        .frame(width: 60, height: 44)
-                        .background(duo == mode ? Color.white : .clear, in: Capsule())
-                }.accessibilityLabel(mode ? "Together" : "Solo")
-                    .accessibilityAddTraits(duo == mode ? .isSelected : [])
+                    modeGlyph(isDuo: mode, selected: duo == mode)
+                        .frame(width: 54, height: 40)
+                        .background(duo == mode ? OrbitPalette.starlight : Color.clear, in: Capsule())
+                }
+                .accessibilityLabel(mode ? "Together" : "Solo")
+                .accessibilityAddTraits(duo == mode ? .isSelected : [])
             }
-            if duo { LinkOrbit(state: engine.connectionState) }
-            if !duo { OrbitUpdates() }
-        }.padding(5).background(.white.opacity(0.085), in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.10)))
+
+            if duo {
+                LinkOrbit(state: engine.connectionState)
+            }
+
+            Button {
+                toggleOverviewZoom(bounds: graph.worldBounds)
+            } label: {
+                Image(systemName: zoom < 0.64 ? "plus.magnifyingglass" : "scope")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(OrbitPalette.starlight.opacity(0.75))
+                    .frame(width: 40, height: 40)
+            }
+            .accessibilityLabel(zoom < 0.64 ? "Zoom into constellation" : "Zoom to full universe overview")
+
+            if !duo {
+                OrbitUpdates()
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 5)
+        .background(OrbitPalette.obsidian.opacity(0.92), in: Capsule())
+        .overlay(Capsule().stroke(OrbitPalette.starlight.opacity(0.14), lineWidth: 0.85))
+    }
+
+    private func modeGlyph(isDuo: Bool, selected: Bool) -> some View {
+        let color = selected ? OrbitPalette.oledBlack : OrbitPalette.starlight.opacity(0.68)
+        return Canvas { ctx, size in
+            let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            if isDuo {
+                let r: CGFloat = 6.2
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r * 1.5, y: c.y - r, width: r * 2, height: r * 2)),
+                           with: .color(color), style: StrokeStyle(lineWidth: 1.5))
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r * 0.5, y: c.y - r, width: r * 2, height: r * 2)),
+                           with: .color(color), style: StrokeStyle(lineWidth: 1.5))
+            } else {
+                let r: CGFloat = 6.5
+                ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                           with: .color(color), style: StrokeStyle(lineWidth: 1.5))
+                ctx.fill(Path(ellipseIn: CGRect(x: c.x - 2.3, y: c.y - 2.3, width: 4.6, height: 4.6)),
+                         with: .color(color))
+            }
+        }
     }
 }

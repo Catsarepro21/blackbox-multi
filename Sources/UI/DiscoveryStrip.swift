@@ -1,67 +1,94 @@
 import SwiftUI
 
-/// Solid points are live. The hollow point only demonstrates a movement.
+/// Minimalist, wordless harmonic telemetry cue strip integrated beneath puzzle artwork.
+/// Replaces conventional progress bars and slider chrome with delicate luminous phase ticks.
 struct DiscoveryStrip: View {
     let cues: [DiscoveryCue]
     let tint: Color
     let tier: Int
     let reduced: Bool
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: cues.count > 2 ? 12 : 18) {
             ForEach(cues.indices, id: \.self) { i in
                 let cue = cues[i]
-                VStack(spacing: 9) {
-                    HStack(spacing: 6) {
+                VStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: cue.icon)
-                            .scaleEffect(reduced ? 1 : 0.92 + 0.16 * cue.value)
+                            .font(.system(size: 13, weight: .light))
+                            .scaleEffect(reduced ? 1 : (0.94 + 0.12 * cue.value))
                         if tier >= 2 {
-                            Image(systemName: cue.action).font(.caption).opacity(0.85)
+                            Image(systemName: cue.action)
+                                .font(.system(size: 10, weight: .regular))
+                                .opacity(0.75)
                         }
                     }
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(cue.aligned ? tint : .white.opacity(0.84))
-                    .frame(height: 21)
-                    track(cue)
+                    .foregroundStyle(cue.aligned ? tint : OrbitPalette.starlight.opacity(0.58))
+                    .frame(height: 16)
+
+                    harmonicRail(cue)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(Image(systemName: cue.icon)))
                 .accessibilityValue(cue.aligned ? "In range" : cue.value.formatted(.percent))
             }
         }
-        .frame(maxWidth: min(340, CGFloat(cues.count) * 128))
-        .padding(.horizontal, 20).padding(.vertical, 10)
+        .frame(maxWidth: min(316, CGFloat(cues.count) * 116))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 6)
     }
 
-    private func track(_ cue: DiscoveryCue) -> some View {
+    private func harmonicRail(_ cue: DiscoveryCue) -> some View {
         GeometryReader { proxy in
-            let width = max(1, proxy.size.width - 12)
-            let x = 6 + width * cue.value
-            let target = 6 + width * cue.midpoint
-            let length = max(10, width * (cue.band.upperBound - cue.band.lowerBound))
+            let w = max(1, proxy.size.width - 10)
+            let x = 5 + w * cue.value
+            let targetX = 5 + w * cue.midpoint
+            let bandW = max(8, w * (cue.band.upperBound - cue.band.lowerBound))
+            let midY = proxy.size.height * 0.5
+
             ZStack {
-                Capsule().fill(.white.opacity(0.2)).frame(width: width, height: 1)
+                // Fine astronomical hairline
+                Rectangle()
+                    .fill(OrbitPalette.starlight.opacity(0.14))
+                    .frame(width: w, height: 0.75)
+                    .position(x: proxy.size.width * 0.5, y: midY)
+
+                // Target harmonic bracket (emerges at tier >= 1 or when aligned)
                 if tier > 0 || cue.aligned {
-                    Capsule().fill(tint.opacity(cue.aligned ? 0.52 : 0.24))
-                        .frame(width: length, height: 10).position(x: target, y: 7)
+                    Capsule()
+                        .fill(tint.opacity(cue.aligned ? 0.42 : 0.18))
+                        .frame(width: bandW, height: cue.aligned ? 5 : 4)
+                        .position(x: targetX, y: midY)
                 }
+
+                // Subtle guiding echo pulse at tier >= 1 when not yet aligned
                 if tier > 0 && !cue.aligned && !reduced {
-                    TimelineView(.animation(minimumInterval: 1.0 / 20)) { clock in
-                        let cycle = clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2)
-                        let f = min(1, cycle / 1.9)
-                        let t = (1 - cos(f * .pi)) * 0.5
-                        Circle().stroke(tint, lineWidth: 1.5).frame(width: 11, height: 11)
-                            .position(x: x + (target - x) * t, y: 7)
-                            .opacity(min(1, max(0, 2.8 - cycle)))
+                    TimelineView(.animation(
+                        minimumInterval: OrbitPerformance.frameInterval(reduceMotion: false, active: scenePhase == .active, idle: true),
+                        paused: scenePhase != .active
+                    )) { clock in
+                        let cycle = clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.0)
+                        let f = min(1, cycle / 1.8)
+                        let eased = (1 - cos(f * .pi)) * 0.5
+                        Circle()
+                            .stroke(tint.opacity(0.75), lineWidth: 1.0)
+                            .frame(width: 8, height: 8)
+                            .position(x: x + (targetX - x) * eased, y: midY)
+                            .opacity(min(1, max(0, 2.6 - cycle)))
                     }
                 }
-                if cue.aligned {
-                    Image(systemName: "checkmark.circle.fill").font(.system(size: 13))
-                        .foregroundStyle(Orbit.void, tint).position(x: x, y: 7)
-                } else {
-                    Circle().fill(.white).frame(width: 7, height: 7).position(x: x, y: 7)
-                }
-            }.animation(reduced ? nil : .linear(duration: 0.06), value: cue.value)
-        }.frame(height: 14)
+
+                // Live luminous telemetry pip
+                Circle()
+                    .fill(cue.aligned ? tint : OrbitPalette.starlight.opacity(0.88))
+                    .frame(width: cue.aligned ? 6.5 : 5, height: cue.aligned ? 6.5 : 5)
+                    .shadow(color: cue.aligned ? tint.opacity(0.55) : .clear, radius: 4)
+                    .position(x: x, y: midY)
+            }
+            .animation(reduced ? nil : .linear(duration: 0.06), value: cue.value)
+        }
+        .frame(height: 12)
     }
 }

@@ -1,166 +1,197 @@
 import SwiftUI
 
-/// Silent first-launch tilt calibration screen in the Swiss Drafting Grid aesthetic.
-/// Tilting the phone flat to center the floating ink ring for 1.0s (or holding the screen
-/// for 3.0s as a Simulator fallback) snaps with a haptic click and enters GridView.
+/// First-30-seconds wordless physical discovery experience.
+/// Teaches Orbit's visual language through tilt and luminous orbital alignment on true OLED black,
+/// preserving touch-and-hold and accessibility skip fallbacks.
 struct OnboardingView: View {
     let engine: PuzzleEngine
+    var previewProgress: Double? = nil
 
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var calibrationProgress: Double = 0.0
     @State private var isPressingFallback = false
     @State private var fallbackElapsed: TimeInterval = 0.0
     @State private var tiltElapsed: TimeInterval = 0.0
     @State private var didComplete = false
 
-    private let tiltHoldDuration: TimeInterval = 1.0
-    private let fallbackHoldDuration: TimeInterval = 3.0
-    private let flatThresholdRadians: Double = 0.14
+    private let tiltHoldDuration: TimeInterval = 1.1
+    private let fallbackHoldDuration: TimeInterval = 2.4
+    private let flatThresholdRadians: Double = 0.15
 
     var body: some View {
-        let theme = SwissTheme(colorScheme: colorScheme)
+        let effectiveProgress = previewProgress ?? calibrationProgress
 
-        TimelineView(.animation) { _ in
+        TimelineView(.animation(
+            minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced, active: scenePhase == .active),
+            paused: OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced) && previewProgress == nil
+        )) { timeline in
+            let time = reduced ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
             let pitch = engine.localTelemetry.pitch
             let roll = engine.localTelemetry.roll
-            let progress = calibrationProgress
 
-            Canvas { context, size in
-                let margin: CGFloat = 20
-                let frameRect = CGRect(
-                    x: margin,
-                    y: margin + 24,
-                    width: max(0, size.width - margin * 2),
-                    height: max(0, size.height - margin * 2 - 48)
+            ZStack {
+                OrbitStarfield(
+                    parallaxOffset: CGSize(width: CGFloat(-roll * 44), height: CGFloat(-pitch * 44)),
+                    tint: OrbitPalette.celestialCyan
                 )
-                let center = CGPoint(x: frameRect.midX, y: frameRect.midY)
+                .ignoresSafeArea()
 
-                // Drafting background grid and outer 1pt border
-                theme.drawDraftingGrid(context: &context, rect: frameRect, step: 24)
-                context.stroke(Path(frameRect), with: .color(theme.cellBorder), style: StrokeStyle(lineWidth: 1.0))
-                theme.drawRegistrationCrosshairs(context: &context, rect: frameRect, arm: 7)
+                Canvas { context, size in
+                    let center = CGPoint(x: size.width * 0.5, y: size.height * 0.48)
+                    let minDim = min(size.width, size.height)
+                    let outerRadius = minDim * 0.36
+                    let coreRadius = minDim * 0.105
+                    let accent = OrbitPalette.celestialCyan
+                    let warm = OrbitPalette.solarAmber
 
-                // Stationary center target crosshair & calibration ticks
-                let targetRadius: CGFloat = 34
-                let axisLength = min(frameRect.width, frameRect.height) * 0.38
-                var axes = Path()
-                axes.move(to: CGPoint(x: center.x - axisLength, y: center.y))
-                axes.addLine(to: CGPoint(x: center.x + axisLength, y: center.y))
-                axes.move(to: CGPoint(x: center.x, y: center.y - axisLength))
-                axes.addLine(to: CGPoint(x: center.x, y: center.y + axisLength))
-                context.stroke(axes, with: .color(theme.hairline), style: StrokeStyle(lineWidth: 1.0))
-
-                // Tick marks along horizontal & vertical axes
-                var ticks = Path()
-                let tickSpacing: CGFloat = 24
-                for step in 1...4 {
-                    let offset = CGFloat(step) * tickSpacing
-                    let tickHalf: CGFloat = step == 2 ? 6 : 3.5
-                    ticks.move(to: CGPoint(x: center.x + offset, y: center.y - tickHalf))
-                    ticks.addLine(to: CGPoint(x: center.x + offset, y: center.y + tickHalf))
-                    ticks.move(to: CGPoint(x: center.x - offset, y: center.y - tickHalf))
-                    ticks.addLine(to: CGPoint(x: center.x - offset, y: center.y + tickHalf))
-                    ticks.move(to: CGPoint(x: center.x - tickHalf, y: center.y + offset))
-                    ticks.addLine(to: CGPoint(x: center.x + tickHalf, y: center.y + offset))
-                    ticks.move(to: CGPoint(x: center.x - tickHalf, y: center.y - offset))
-                    ticks.addLine(to: CGPoint(x: center.x + tickHalf, y: center.y - offset))
-                }
-                context.stroke(ticks, with: .color(theme.mutedInk), style: StrokeStyle(lineWidth: 1.0))
-
-                // Center target square frame (sharp 0pt corners)
-                let targetSquare = CGRect(
-                    x: center.x - targetRadius,
-                    y: center.y - targetRadius,
-                    width: targetRadius * 2,
-                    height: targetRadius * 2
-                )
-                context.stroke(
-                    Path(targetSquare),
-                    with: .color(theme.ink),
-                    style: StrokeStyle(lineWidth: 1.0)
-                )
-
-                // Small solid vermilion corner index square
-                let indexSize: CGFloat = 6
-                let indexRect = CGRect(
-                    x: frameRect.minX + 10,
-                    y: frameRect.minY + 10,
-                    width: indexSize,
-                    height: indexSize
-                )
-                context.fill(Path(indexRect), with: .color(SwissTheme.vermilion))
-
-                // Floating ink ring driven by live pitch & roll
-                let maxTravel = min(frameRect.width, frameRect.height) * 0.34
-                let normX = max(-1.0, min(1.0, roll / 0.85))
-                let normY = max(-1.0, min(1.0, pitch / 0.85))
-                let ringCenter = CGPoint(
-                    x: center.x + CGFloat(normX) * maxTravel * CGFloat(1.0 - progress * 0.65),
-                    y: center.y + CGFloat(normY) * maxTravel * CGFloat(1.0 - progress * 0.65)
-                )
-                let ringRadius: CGFloat = 24
-                let ringRect = CGRect(
-                    x: ringCenter.x - ringRadius,
-                    y: ringCenter.y - ringRadius,
-                    width: ringRadius * 2,
-                    height: ringRadius * 2
-                )
-                context.stroke(
-                    Path(ellipseIn: ringRect),
-                    with: .color(progress > 0.05 ? SwissTheme.vermilion : theme.ink),
-                    style: StrokeStyle(lineWidth: 2.0)
-                )
-
-                // Crisp center pip inside floating ring
-                let pipRect = CGRect(x: ringCenter.x - 2.5, y: ringCenter.y - 2.5, width: 5, height: 5)
-                context.fill(Path(pipRect), with: .color(progress > 0.05 ? SwissTheme.vermilion : theme.ink))
-
-                // Calibration progress arc around center target
-                if progress > 0.01 {
-                    var progressArc = Path()
-                    progressArc.addArc(
+                    // Ambient central nebula bloom growing with alignment progress
+                    OrbitDraw.radialBloom(
+                        &context,
                         center: center,
-                        radius: targetRadius + 10,
-                        startAngle: .radians(-.pi * 0.5),
-                        endAngle: .radians(-.pi * 0.5 + progress * 2.0 * .pi),
-                        clockwise: false
+                        radius: outerRadius * CGFloat(0.75 + effectiveProgress * 0.45),
+                        color: effectiveProgress > 0.35 ? warm : accent,
+                        intensity: 0.10 + effectiveProgress * 0.18
                     )
-                    context.stroke(
-                        progressArc,
-                        with: .color(SwissTheme.vermilion),
-                        style: StrokeStyle(lineWidth: 3.0, lineCap: .butt)
+
+                    // Outer astrolabe reference rings
+                    OrbitDraw.astrolabeRing(
+                        &context,
+                        center: center,
+                        radius: outerRadius,
+                        color: OrbitPalette.starlight.opacity(0.11 + effectiveProgress * 0.14),
+                        ticks: 24,
+                        tickLength: 4.5,
+                        lineWidth: 0.85
                     )
+
+                    // Inclined golden-ratio ellipses breathing gently and locking upright as progress rises
+                    let tiltDelta = (1.0 - effectiveProgress) * 0.38
+                    for sign in [-1.0, 1.0] {
+                        var layer = context
+                        layer.translateBy(x: center.x, y: center.y)
+                        layer.rotate(by: .radians(sign * (0.46 + tiltDelta) + (reduced ? 0 : sin(time * 0.4) * 0.04)))
+                        let rx = outerRadius * 0.84
+                        let ry = outerRadius * CGFloat(0.32 + effectiveProgress * 0.22)
+                        let rect = CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)
+                        OrbitDraw.luminousStroke(
+                            &layer,
+                            path: Path(ellipseIn: rect),
+                            color: (sign < 0 ? accent : warm).opacity(0.24 + effectiveProgress * 0.52),
+                            lineWidth: 1.2,
+                            glowWidth: 5.5,
+                            glowOpacity: 0.14 + effectiveProgress * 0.12
+                        )
+                    }
+
+                    // Target central cradle ring
+                    let cradleRect = CGRect(x: center.x - coreRadius, y: center.y - coreRadius, width: coreRadius * 2, height: coreRadius * 2)
+                    OrbitDraw.luminousStroke(
+                        &context,
+                        path: Path(ellipseIn: cradleRect),
+                        color: OrbitPalette.starlight.opacity(0.35 + effectiveProgress * 0.55),
+                        lineWidth: 1.4,
+                        glowOpacity: 0.16
+                    )
+
+                    // Floating satellite orb driven by live tilt (or subtle inviting drift when flat on simulator)
+                    let maxTravel = outerRadius * 0.82
+                    let hasMotion = (abs(pitch) > 0.002 || abs(roll) > 0.002)
+                    let rawX = hasMotion ? max(-1.0, min(1.0, roll / 0.82)) : sin(time * 0.85) * 0.42
+                    let rawY = hasMotion ? max(-1.0, min(1.0, pitch / 0.82)) : cos(time * 0.65) * 0.36
+                    let pull = 1.0 - effectiveProgress
+                    let orbCenter = CGPoint(
+                        x: center.x + CGFloat(rawX) * maxTravel * CGFloat(pull),
+                        y: center.y + CGFloat(rawY) * maxTravel * CGFloat(pull)
+                    )
+
+                    // Subtle gravitational tether line between floating orb and target center
+                    if pull > 0.04 {
+                        var tether = Path()
+                        tether.move(to: center)
+                        tether.addLine(to: orbCenter)
+                        context.stroke(
+                            tether,
+                            with: .color(accent.opacity(0.25 + effectiveProgress * 0.45)),
+                            style: StrokeStyle(lineWidth: 1.0, dash: [3, 5])
+                        )
+                    }
+
+                    // Floating luminous celestial orb
+                    let orbColor = effectiveProgress > 0.25 ? warm : accent
+                    OrbitDraw.celestialBody(
+                        &context,
+                        center: orbCenter,
+                        radius: CGFloat(13.0 + effectiveProgress * 5.0),
+                        color: orbColor,
+                        coreFraction: 0.52,
+                        bloomScale: 2.9,
+                        bloomIntensity: 0.34
+                    )
+
+                    // Integrated harmonic progress arc around cradle
+                    OrbitDraw.harmonicProgressArc(
+                        &context,
+                        center: center,
+                        radius: coreRadius + 14,
+                        progress: effectiveProgress,
+                        color: warm,
+                        lineWidth: 2.4
+                    )
+
+                    // Emerging miniature constellation nodes around perimeter as alignment completes
+                    if effectiveProgress > 0.15 {
+                        let reveal = OrbitDraw.clamp01((effectiveProgress - 0.15) / 0.85)
+                        for i in 0..<6 {
+                            let a = Double(i) * (.pi / 3.0) - .pi * 0.5
+                            let dist = outerRadius * CGFloat(0.68 + reveal * 0.22)
+                            let pt = CGPoint(x: center.x + CGFloat(cos(a)) * dist, y: center.y + CGFloat(sin(a)) * dist)
+                            OrbitDraw.celestialBody(
+                                &context,
+                                center: pt,
+                                radius: CGFloat(2.0 + reveal * 2.4),
+                                color: OrbitPalette.ordered[i % OrbitPalette.ordered.count].opacity(reveal),
+                                bloomScale: 2.0,
+                                bloomIntensity: 0.22 * reveal
+                            )
+                        }
+                    }
                 }
             }
-            .background(theme.background)
-            .ignoresSafeArea()
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        isPressingFallback = true
-                    }
-                    .onEnded { _ in
-                        isPressingFallback = false
-                    }
+                    .onChanged { _ in isPressingFallback = true }
+                    .onEnded { _ in isPressingFallback = false }
             )
         }
         .overlay(alignment: .bottom) {
+            // Subtle, discoverable accessibility fallback to enter Orbit directly
             Button {
                 didComplete = true
                 engine.completeOnboarding()
             } label: {
-                Image(systemName: "arrow.right").foregroundStyle(.white)
-                    .frame(width: 52, height: 52).background(.white.opacity(0.1), in: Circle())
-            }.accessibilityLabel("Skip calibration").padding(.bottom, 28)
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(OrbitPalette.starlight.opacity(0.65))
+                    .frame(width: 48, height: 48)
+                    .background(OrbitPalette.obsidian.opacity(0.85), in: Circle())
+                    .overlay(Circle().stroke(OrbitPalette.starlight.opacity(0.16), lineWidth: 0.9))
+            }
+            .accessibilityLabel("Enter Orbit constellation")
+            .padding(.bottom, 28)
         }
         .onAppear {
+            guard previewProgress == nil else { return }
             engine.beginOnboardingMotion()
         }
         .onDisappear {
+            guard previewProgress == nil else { return }
             engine.endOnboardingMotion()
         }
         .task {
+            guard previewProgress == nil else { return }
             let dt: TimeInterval = 1.0 / 30.0
             while !Task.isCancelled && !didComplete {
                 try? await Task.sleep(nanoseconds: 33_333_333)
@@ -169,14 +200,12 @@ struct OnboardingView: View {
                 let pitch = engine.localTelemetry.pitch
                 let roll = engine.localTelemetry.roll
                 let isFlat = abs(pitch) <= flatThresholdRadians && abs(roll) <= flatThresholdRadians
-
-                // Only count real motion flatness when non-zero motion or on physical hardware;
-                // on Simulator (pitch == 0 && roll == 0 continuously), require tilt OR 3s hold.
                 let hasRealTiltSignal = (pitch != 0.0 || roll != 0.0)
+
                 if hasRealTiltSignal && isFlat {
                     tiltElapsed = min(tiltHoldDuration, tiltElapsed + dt)
                 } else {
-                    tiltElapsed = max(0.0, tiltElapsed - dt * 1.5)
+                    tiltElapsed = max(0.0, tiltElapsed - dt * 1.4)
                 }
 
                 if isPressingFallback {
@@ -189,7 +218,7 @@ struct OnboardingView: View {
                     tiltElapsed / tiltHoldDuration,
                     fallbackElapsed / fallbackHoldDuration
                 )
-                calibrationProgress = min(1.0, max(0.0, nextProgress))
+                calibrationProgress = OrbitDraw.clamp01(nextProgress)
                 engine.updateOnboardingHaptic(calibrationProgress)
 
                 if calibrationProgress >= 1.0 {
