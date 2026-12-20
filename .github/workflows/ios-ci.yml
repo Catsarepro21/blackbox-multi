@@ -73,6 +73,10 @@ jobs:
           rm -rf build/ipa build/BlackboxMulti-unsigned.ipa
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
+          INFO="build/ipa/Payload/BlackboxMulti.app/Info.plist"
+          plutil -replace CFBundleShortVersionString -string "1.1.$GITHUB_RUN_NUMBER" "$INFO"
+          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER" "$INFO"
+          plutil -insert OrbitBuild -string "$GITHUB_RUN_NUMBER" "$INFO"
           (cd build/ipa && zip -qr ../BlackboxMulti-unsigned.ipa Payload)
           ls -lh build/BlackboxMulti-unsigned.ipa
 
@@ -145,3 +149,20 @@ jobs:
           name: screen-snapshots
           path: /tmp/blackbox-snapshots/*.png
           if-no-files-found: warn
+
+  publish-orbit:
+    name: Publish tested LiveContainer source
+    needs: [build-ipa, unit-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/orbit-updates' && github.repository == 'Catsarepro21/blackbox-multi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: BlackboxMulti-unsigned-ipa
+          path: ${{ runner.temp }}/ipa
+      - name: Publish versioned IPA and source
+        run: bash Scripts/publish_orbit.sh

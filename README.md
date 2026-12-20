@@ -21,3 +21,15 @@ Debug builds expose a simulator panel with a three-finger downward swipe. Sensor
 ## Device validation
 
 Two physical iPhones are needed to check live pairing, radio direction, microphone input, proximity blanking and haptics. Test in light and dark appearance with large text. Confirm that opening the map on three phones, losing the link mid-hold and reopening a completed puzzle all work. Check that the microphone indicator turns off on solve and exit. Verify that only the current co-op result is awarded to B. Record phone models, OS versions, puzzle names and reproduction steps for any failures.
+
+## LiveContainer updates
+
+In LiveContainer open Sources, tap + and add this URL once.
+
+https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/orbit-feed/source.json
+
+Refresh the source and install Orbit over the existing app, choosing its original data container if prompted. Back up important progress first. Builds before 1.1 need that first update manually. Use the same version on both phones.
+
+The solo map checks GitHub on entry or foregrounding, at most once every six hours after success. A mint arrow appears for newer builds. The check reads a public JSON file without sending sensor readings, progress or a device identifier. GitHub receives ordinary request metadata. Orbit never downloads or installs a build without a tap.
+
+Pushes to feat/orbit-updates publish only after both the iOS build and simulator tests pass. The orbit-feed branch contains the unsigned IPA and source. Each download URL points to an immutable commit, so cached source files still reference the correct version. The workflow run number supplies the build and the final component of the 1.1.x version. Other branches and pull requests do not publish.

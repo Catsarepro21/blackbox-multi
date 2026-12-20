@@ -206,6 +206,7 @@ struct GridView: View {
                     .accessibilityAddTraits(duo == mode ? .isSelected : [])
             }
             if duo { LinkOrbit(state: engine.connectionState) }
+            if !duo { OrbitUpdates() }
         }.padding(5).background(.white.opacity(0.085), in: Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.10)))
     }
