@@ -9,6 +9,7 @@ struct DiscoveryCue: Equatable {
 
     init(_ icon: String, _ action: String, _ value: Double, _ band: ClosedRange<Double>,
          scale: ClosedRange<Double> = 0...1) {
+        self.aligned = band.contains(value)
         self.icon = icon
         self.action = action
         func position(_ x: Double) -> Double {
@@ -18,7 +19,7 @@ struct DiscoveryCue: Equatable {
         self.band = position(band.lowerBound)...position(band.upperBound)
     }
 
-    var aligned: Bool { band.contains(value) }
+    let aligned: Bool
     var midpoint: Double { (band.lowerBound + band.upperBound) / 2 }
 
     static func tier(_ seconds: Double) -> Int {
@@ -102,7 +103,9 @@ struct DiscoveryInput {
         case "solo-polarity": return [magnet(120...10000)]
         case "blind-and-loud": return first ? [face(false), cover(true)] : [mic(-18...0)]
         case "equivalent-exchange": return first ? [charging(), light(0.85...1)] : [power(true), light(0...0.15)]
-        case "tether": return [distance(1.3...1.7), roll(-0.55...0.55), pitch((other.pitch - 0.55)...(other.pitch + 0.55))]
+        case "tether":
+            return [distance(1.3...1.7), roll(-0.55...0.55), pitch(around(other.pitch, 0.55)),
+                    Cue("scope", "arrow.left.and.right", Double(uwb.direction?.x ?? 1), -0.22...0.22, scale: -1...1)]
         default: return []
         }
     }
@@ -120,12 +123,12 @@ struct DiscoveryInput {
         case .field: return magnet(t.band)
         case .quiet: return motion(t.band)
         case .face: return Cue("rectangle.portrait", "arrow.up", local.gravityZ, t.band, scale: -1...1)
-        case .difference: return light(around(Double(other.screenBrightness), t.band.upperBound))
-        case .balance: return light(around(1 - Double(other.screenBrightness), t.band.upperBound - 1))
-        case .mirror: return roll(around(-other.roll, t.band.upperBound))
+        case .difference: return first ? nil : light(around(Double(a.screenBrightness), t.band.upperBound))
+        case .balance: return first ? nil : light(around(1 - Double(a.screenBrightness), t.band.upperBound - 1))
+        case .mirror: return first ? nil : roll(around(-a.roll, t.band.upperBound))
         case .parallel:
             if t.band.lowerBound > 0 { return first ? nil : pitch(t.band) }
-            return pitch(around(other.pitch, t.band.upperBound))
+            return first ? nil : pitch(around(a.pitch, t.band.upperBound))
         }
     }
 
@@ -181,7 +184,9 @@ struct DiscoveryInput {
         case .syncPulse: return [motion(0.85...1.3)]
         case .passingBaton: return [cover(first == stage.isMultiple(of: 2))]
         case .duetEcho: return [mic(stage >= 2 || first == (stage == 0) ? -20...0 : -65 ... -35)]
-        case .waltz: return [roll(stage == 0 ? -1.65 ... -0.6 : stage == 1 ? -0.2...0.2 : 0.6...1.65)]
+        case .waltz:
+            let goal: Band = stage == 0 ? -1.65 ... -0.6 : stage == 1 ? -0.2...0.2 : 0.6...1.65
+            return [roll(goal), Cue("equal", "person.2", abs(a.roll - b.roll), 0...0.25)]
         case .counterSpin:
             let delta = local.yaw - (first ? state.markerA : state.markerB)
             return [Cue("gyroscope", first ? "rotate.left" : "rotate.right", atan2(sin(delta),cos(delta)),
@@ -201,8 +206,12 @@ struct DiscoveryInput {
         case .shutterDuo: return [screenshot()]
         case .silentMarch: return [motion(0.25...1.3), mic(-65 ... -32)]
         case .prismLock:
-            var cues = [pitch(0.65...0.95)]
-            if stage >= 1 { cues.append(light(0.7...1)) }
+            var cues = [pitch(0.65...0.95), Cue("equal", "person.2", abs(a.pitch - b.pitch), 0...0.14)]
+            if stage >= 1 {
+                cues.append(light(0.7...1))
+                let lightGap = Double(abs(a.screenBrightness - b.screenBrightness))
+                if stage == 1 { cues.append(Cue("equal", "sun.max", lightGap, 0...0.08)) }
+            }
             if stage >= 2 { cues.append(motion(0...0.07)) }
             return cues
         case .crescendo: return [mic(stage == 0 ? -65 ... -40 : stage == 1 ? -34 ... -18 : -18...0)]

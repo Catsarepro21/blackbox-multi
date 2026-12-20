@@ -42,12 +42,13 @@ final class DiscoveryTests: XCTestCase {
     func testRolesReceiveOppositeGoalsAndSwap() {
         let p = KineticCoopPuzzle(mechanic: .lightWave)
         for role in [PlayerRole.alpha, .beta] {
-            var input = DiscoveryInput(a: TelemetryPacket(screenBrightness: 0.9),
+            let input = DiscoveryInput(a: TelemetryPacket(screenBrightness: 0.9),
                                        b: TelemetryPacket(screenBrightness: 0.05), role: role,
                                        state: PuzzleSessionState(), uwb: .empty)
             XCTAssertEqual(input.cues(for: p).first?.aligned, true)
-            input.state.stage = 2
-            XCTAssertEqual(input.cues(for: p).first?.aligned, false)
+            let reversed = DiscoveryInput(a: input.a, b: input.b, role: role,
+                                          state: PuzzleSessionState(stage: 2), uwb: .empty)
+            XCTAssertEqual(reversed.cues(for: p).first?.aligned, false)
         }
     }
 
