@@ -265,7 +265,7 @@ struct KineticCoopPuzzle: CoopPuzzle {
         }
         if state.stage > 0 {
             state.stageElapsed += dt
-            if state.stageElapsed > 2.2 {
+            if state.stageElapsed > 3.4 {
                 state.stage = 0
                 state.counter = 0
                 state.stageElapsed = 0
@@ -301,7 +301,7 @@ struct KineticCoopPuzzle: CoopPuzzle {
 
         if state.stage > 0 {
             state.stageElapsed += dt
-            if state.stageElapsed > 2.8 {
+            if state.stageElapsed > 4.0 {
                 state.stage = 0
                 state.stageElapsed = 0
             }
@@ -502,7 +502,7 @@ struct KineticCoopPuzzle: CoopPuzzle {
             return PuzzleEvaluation(isConditionMet: false, closeness: stageCloseness(stage: 1, total: 3, sub: sub))
         default:
             state.stageElapsed += dt
-            if state.stageElapsed > 1.8 {
+            if state.stageElapsed > 3.0 {
                 state.stage = 0
                 state.stageElapsed = 0
                 return PuzzleEvaluation(isConditionMet: false, closeness: 0)
@@ -777,7 +777,7 @@ struct KineticCoopPuzzle: CoopPuzzle {
             }
             return PuzzleEvaluation(isConditionMet: false, closeness: stageCloseness(stage: 1, total: 3, sub: state.phase))
         default:
-            let loud = aDB >= -15.0 && bDB >= -15.0
+            let loud = aDB >= -18.0 && bDB >= -18.0
             let sub = (clamp01((Double(aDB) + 35.0) / 20.0) + clamp01((Double(bDB) + 35.0) / 20.0)) * 0.5
             state.phase = sub
             if loud {

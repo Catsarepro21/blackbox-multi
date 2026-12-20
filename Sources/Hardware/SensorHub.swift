@@ -31,6 +31,7 @@ final class SensorHub {
     private(set) var microphoneReady = false
     private var micStartTask: Task<Void, Never>?
     private var micFilter = EMAFilter(alpha: 0.3)
+    private var audioPeak: Float = -120
 
     // Observers
     private var proximityObserver: NSObjectProtocol?
@@ -111,6 +112,9 @@ final class SensorHub {
             isScreenCaptured = currentScreen()?.isCaptured ?? false
         }
 
+        // Keep short transients between evaluation ticks. Never retain audio buffers.
+        let sound = max(micDecibels, audioPeak)
+        audioPeak = -120
         return TelemetryPacket(
             senderID: senderID,
             timestamp: Date().timeIntervalSince1970,
@@ -125,7 +129,7 @@ final class SensorHub {
             magneticFieldMicroTesla: magneticFieldMicroTesla,
             relativeAltitudeMeters: relativeAltitudeMeters,
             pressureKPa: pressureKPa,
-            micDecibels: micDecibels,
+            micDecibels: sound,
             isProximityCovered: isProximityCovered,
             batteryLevel: batteryLevel,
             isCharging: isCharging,
@@ -295,7 +299,10 @@ final class SensorHub {
     // MARK: - Barometer
 
     private func startBarometer() {
-        guard CMAltimeter.isRelativeAltitudeAvailable() else { return }
+        guard CMAltimeter.isRelativeAltitudeAvailable() else {
+            onIssue?("This phone can’t measure changes in altitude.")
+            return
+        }
         altimeter.startRelativeAltitudeUpdates(to: barometerQueue) { [weak self] data, _ in
             guard let data else { return }
             let altitude = data.relativeAltitude.doubleValue
@@ -318,6 +325,7 @@ final class SensorHub {
 
     private func startMicrophone() {
         microphoneReady = false
+        audioPeak = -120
         micFilter.reset()
         micDecibels = -120.0
 
@@ -357,6 +365,7 @@ final class SensorHub {
         Self.installAudioTap(on: inputNode, format: format) { [weak self] decibels in
             Task { @MainActor [weak self] in
                 guard let self, self.activeCapabilities.contains(.microphone) else { return }
+                self.audioPeak = max(self.audioPeak, decibels)
                 self.micDecibels = self.micFilter.update(with: decibels)
                 self.microphoneReady = true
             }
@@ -410,6 +419,7 @@ final class SensorHub {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
 
+        audioPeak = -120
         micFilter.reset()
         micDecibels = -120.0
     }
@@ -418,6 +428,10 @@ final class SensorHub {
 
     private func startProximity() {
         UIDevice.current.isProximityMonitoringEnabled = true
+        guard UIDevice.current.isProximityMonitoringEnabled else {
+            onIssue?("The proximity sensor is unavailable on this device.")
+            return
+        }
         isProximityCovered = UIDevice.current.proximityState
 
         proximityObserver = NotificationCenter.default.addObserver(

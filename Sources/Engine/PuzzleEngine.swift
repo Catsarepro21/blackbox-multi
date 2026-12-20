@@ -110,6 +110,20 @@ final class PuzzleEngine {
     // MARK: - Pairing & Lifecycle
 
     private var preferenceRun: PreferenceRun?
+
+    func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
+        let solo = puzzle.mode == .solo
+        var alpha = solo && !isSimulatorOverrideEnabled ? localTelemetry : effectiveAlphaTelemetry
+        if solo { alpha.settingsStep = localTelemetry.settingsStep }
+        let current = appearanceSample.map {
+            PreferenceSample(dark: $0.dark, type: $0.type, power: alpha.isLowPowerMode,
+                             light: alpha.screenBrightness, volume: alpha.outputVolume)
+        }
+        return DiscoveryInput(a: alpha, b: effectiveBetaTelemetry,
+                              role: solo ? .alpha : localRole, state: sessionState,
+                              uwb: effectiveUWBState, origin: preferenceRun?.origin,
+                              appearance: current).cues(for: puzzle)
+    }
     var appearanceSample: (dark: Bool, type: DynamicTypeSize)?
 
     func suspendSettings(_ paused: Bool) {
@@ -327,6 +341,10 @@ final class PuzzleEngine {
                 preferenceRun?.sample(sample, for: setting, dt: deltaTime)
                 soloTelemetry.settingsStep = preferenceRun?.step ?? 0
                 localTelemetry.settingsStep = soloTelemetry.settingsStep
+                if sessionState.stage < soloTelemetry.settingsStep {
+                    sessionState.stage = soloTelemetry.settingsStep
+                    hapticEngine.playStageTick()
+                }
             }
             let previousStage = sessionState.stage
             var nextState = sessionState
