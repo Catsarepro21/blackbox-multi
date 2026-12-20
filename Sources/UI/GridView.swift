@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Orbit {
     static let void = Color(red: 0.026, green: 0.032, blue: 0.054)
@@ -23,9 +24,10 @@ enum Orbit {
     }
     static func icon(_ puzzle: any CoopPuzzle) -> String {
         if let s = puzzle as? SettingsPuzzle { return s.symbols[0] }
-        return ["incline":"angle", "port":"rotate.left", "see-saw":"scalemass",
+        let symbol = ["incline":"angle", "port":"rotate.left", "see-saw":"scalemass",
                 "equilibrium":"gyroscope", "tether":"antenna.radiowaves.left.and.right",
                 "right-angle":"triangle", "solo-polarity":"waveform.path.ecg"][puzzle.id] ?? puzzle.glyph
+        return UIImage(systemName: symbol) != nil ? symbol : "circle.dotted"
     }
 }
 
@@ -53,7 +55,7 @@ struct GridView: View {
     private var linked: Bool { engine.connectionState == .connected }
     private var levels: [any CoopPuzzle] { Orbit.levels(duo) }
 
-    // Each archipelago occupies one band. New bands flow below the viewport.
+    // Alternate the constellation direction every six puzzles.
     static func point(_ i: Int, width: CGFloat, height: CGFloat) -> CGPoint {
         let coordinates: [(CGFloat, CGFloat)] = [
             (0.16, 0.32), (0.40, 0.16), (0.38, 0.54),

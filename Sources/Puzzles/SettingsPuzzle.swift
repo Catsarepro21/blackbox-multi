@@ -54,6 +54,8 @@ struct PreferenceRun {
     private(set) var step = 0
     private var dwell: Double = 0
 
+    init(origin: PreferenceSample) { self.origin = origin }
+
     mutating func sample(_ now: PreferenceSample, for puzzle: SettingsPuzzle, dt: Double) {
         guard step < puzzle.symbols.count else { return }
         let matches: Bool

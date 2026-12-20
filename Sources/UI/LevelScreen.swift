@@ -115,7 +115,7 @@ struct LevelScreen: View {
                     .frame(width: radius * 2, height: radius * 2).position(center)
                 Circle().stroke(tint.opacity(0.4), lineWidth: 1)
                     .frame(width: 90, height: 90).position(center)
-                Image(systemName: engine.isSolved ? "checkmark" : field.symbol)
+                Image(systemName: engine.isSolved ? "checkmark" : Orbit.icon(field))
                     .font(.system(size: 30, weight: .light)).position(center)
                 ForEach(scores.indices, id: \.self) { i in
                     let angle = Double(i) * 2 * .pi / Double(scores.count) - .pi / 2

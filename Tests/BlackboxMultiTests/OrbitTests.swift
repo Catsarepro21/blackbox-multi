@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import UIKit
 @testable import BlackboxMulti
 
 final class OrbitTests: XCTestCase {
@@ -47,6 +48,25 @@ final class OrbitTests: XCTestCase {
                     XCTAssertGreaterThan(hypot(p.x - q.x, p.y - q.y), 56)
                 }
             }
+        }
+    }
+
+    @MainActor
+    func testMapAndSettingsScreensRenderAtPhoneSize() throws {
+        let engine = PuzzleEngine(supportsUWB: false, startHardwareLoop: false)
+        let views = [AnyView(GridView(engine: engine, pair: {})),
+                     AnyView(LevelScreen(engine: engine, puzzle: SettingsPuzzle.horizon))]
+        for view in views {
+            let host = UIHostingController(rootView: view)
+            let surface = try XCTUnwrap(host.view)
+            surface.frame = CGRect(x: 0, y: 0, width: 390, height: 790)
+            surface.setNeedsLayout()
+            surface.layoutIfNeeded()
+            let output = UIGraphicsImageRenderer(bounds: surface.bounds).image { context in
+                surface.layer.render(in: context.cgContext)
+            }
+            XCTAssertEqual(output.size, surface.bounds.size)
+            XCTAssertFalse(surface.subviews.isEmpty && surface.layer.sublayers == nil)
         }
     }
 }
