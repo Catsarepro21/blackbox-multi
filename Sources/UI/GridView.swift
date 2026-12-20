@@ -11,12 +11,40 @@ enum Orbit {
         Color(red: 1, green: 0.77, blue: 0.35),
         Color(red: 1, green: 0.48, blue: 0.64)
     ]
-    static func levels(_ duo: Bool) -> [any CoopPuzzle] {
-        let list = duo ? PuzzleRegistry.coopPuzzles : PuzzleRegistry.soloPuzzles
-        let base = list.filter { !($0 is SettingsPuzzle) }
-        let added = list.filter { $0 is SettingsPuzzle }
-        return added + Array(base.dropFirst(3)) + Array(base.prefix(3))
+    // Each group introduces one input before combining it with others.
+    static let soloOrder = [
+        "incline", "port", "keystone",
+        "sundial", "blackout", "solo-contrast",
+        "switch-phase", "switch-hush", "switch-horizon",
+        "pendulum", "coin-flip", "gravity-well",
+        "eclipse", "solo-stillness", "heartbeat",
+        "dimmer-sweep", "volume-ladder", "switch-twilight",
+        "switch-reserve", "reserve", "power-cycle",
+        "shutter", "kinetic-jolt", "covert-ops",
+        "switch-scale", "whisper-shout", "echo-clap",
+        "compass-rose", "horizon-spin", "metronome",
+        "solo-polarity", "north-star", "flux-sweep",
+        "anchor", "staircase", "morse-dash"
+    ]
+    static let duoOrder = [
+        "twins", "bookends", "waltz",
+        "right-angle", "mirror", "see-saw",
+        "light-wave", "crossfade", "volume-chorus",
+        "domino", "flip-flop", "passing-baton",
+        "sync-pulse", "counter-spin", "shutter-duo",
+        "power-handoff", "night-watch", "equivalent-exchange",
+        "duet-echo", "crescendo", "blind-and-loud",
+        "silent-march", "prism-lock", "equilibrium",
+        "relay", "elevator", "magnetic-bridge",
+        "tether", "accord", "orbit"
+    ]
+    private static func sortedLevels(_ list: [any CoopPuzzle], _ order: [String]) -> [any CoopPuzzle] {
+        let ids = Set(order)
+        return order.compactMap(PuzzleRegistry.puzzle(for:)) + list.filter { !ids.contains($0.id) }
     }
+    private static let solo = sortedLevels(PuzzleRegistry.soloPuzzles, soloOrder)
+    private static let together = sortedLevels(PuzzleRegistry.coopPuzzles, duoOrder)
+    static func levels(_ duo: Bool) -> [any CoopPuzzle] { duo ? together : solo }
     static func tint(_ puzzle: any CoopPuzzle) -> Color {
         let duo = puzzle.mode == .coop
         let i = levels(duo).firstIndex { $0.id == puzzle.id } ?? 0

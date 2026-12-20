@@ -4,6 +4,13 @@ struct LevelScreen: View {
     let engine: PuzzleEngine
     let puzzle: any CoopPuzzle
     @State private var showHint = false
+    @State private var seconds = 0
+    @Environment(\.scenePhase) private var scenePhase
+    private var tier: Int { DiscoveryCue.tier(Double(seconds)) }
+    private var counting: Bool {
+        scenePhase == .active && !engine.isSolved && !engine.waitingForPeer &&
+        !engine.needsMicrophone && !showHint && engine.sensorNotice == nil && seconds < 120
+    }
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -25,9 +32,12 @@ struct LevelScreen: View {
                 }
                 Spacer()
                 Button { showHint = true } label: {
-                    Image(systemName: "lightbulb").frame(width: 48, height: 48)
+                    Image(systemName: tier == 3 && !engine.isSolved ? "lightbulb.fill" : "lightbulb")
+                        .foregroundStyle(tier == 3 ? tint : .white.opacity(0.66))
+                        .frame(width: 48, height: 48)
                 }.accessibilityLabel("Hint")
             }.padding(.horizontal, 12).foregroundStyle(.white.opacity(0.66))
+            .zIndex(1)
             if let settings = puzzle as? SettingsPuzzle {
                 switches(settings)
             } else if let field = puzzle as? FieldPuzzle {
@@ -35,6 +45,9 @@ struct LevelScreen: View {
             } else {
                 PuzzleCanvasView(engine: engine, puzzle: puzzle)
                     .environment(\.colorScheme, .dark)
+            }
+            if !engine.isSolved && !engine.needsMicrophone && engine.sensorNotice == nil {
+                DiscoveryStrip(cues: engine.cues(for: puzzle), tint: tint, tier: tier, reduced: reduced)
             }
             if puzzle.stageCount > 1 {
                 HStack(spacing: 7) {
@@ -75,6 +88,13 @@ struct LevelScreen: View {
         }
         .background(Starfield().ignoresSafeArea())
         .foregroundStyle(.white)
+        .task(id: counting) {
+            guard counting else { return }
+            while seconds < 120 && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                seconds += 1
+            }
+        }
         .onChange(of: scheme, initial: true) { _, _ in sampleAppearance() }
         .onChange(of: type) { _, _ in sampleAppearance() }
         .alert(puzzle.levelTitle, isPresented: $showHint) {
@@ -89,11 +109,11 @@ struct LevelScreen: View {
     private func switches(_ level: SettingsPuzzle) -> some View {
         let step = engine.localTelemetry.settingsStep
         let index = min(step, level.symbols.count - 1)
-        return VStack(spacing: 36) {
-            Spacer()
+        return VStack(spacing: 16) {
+            Spacer(minLength: 0)
             ZStack {
                 ForEach(0..<3, id: \.self) { i in
-                    let length = CGFloat(148 + i * 48)
+                    let length = CGFloat(124 + i * 42)
                     Circle().trim(from: 0.06, to: 0.94)
                         .stroke(tint.opacity(i == index ? 0.9 : 0.18),
                                 style: StrokeStyle(lineWidth: i == index ? 2 : 1, lineCap: .round))

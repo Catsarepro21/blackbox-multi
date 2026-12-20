@@ -343,7 +343,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
             }
         } else {
             state.stageElapsed += dt
-            if state.stageElapsed > 2.5 {
+            if state.stageElapsed > 3.5 {
                 state.stage = 0
                 state.stageElapsed = 0
                 state.phase = 0
@@ -351,7 +351,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
             }
             let shoutNorm = clamp01((Double(a.micDecibels) + 42.0) / 26.0)
             state.phase = shoutNorm
-            if a.micDecibels >= -16.0 {
+            if a.micDecibels >= -22.0 {
                 state.stage = 2
                 return PuzzleEvaluation(isConditionMet: true, closeness: 1)
             }
@@ -364,7 +364,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
             state.phase = 1
             return PuzzleEvaluation(isConditionMet: true, closeness: 1)
         }
-        // Pattern: stage 0 = DOT (0.05...0.45s), stage 1 = DASH (>= 0.60s), stage 2 = DOT (0.05...0.45s)
+        // Short, long, short. The boundary leaves no unclassified interval.
         if a.isProximityCovered {
             if !state.flagA {
                 state.flagA = true
@@ -380,8 +380,8 @@ struct KineticSoloPuzzle: CoopPuzzle {
                 state.markerA = 0
                 let matches: Bool
                 switch state.stage {
-                case 0, 2: matches = held >= 0.04 && held <= 0.48
-                case 1: matches = held >= 0.55
+                case 0, 2: matches = held >= 0.04 && held <= 0.52
+                case 1: matches = held > 0.52
                 default: matches = false
                 }
                 if matches {
@@ -395,7 +395,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
                 }
             } else if state.stage > 0 {
                 state.stageElapsed += dt
-                if state.stageElapsed > 2.5 {
+                if state.stageElapsed > 3.5 {
                     state.stage = 0
                     state.counter = 0
                     state.stageElapsed = 0
@@ -544,7 +544,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
         if state.stage == 0 {
             let sub = clamp01(a.userAccelerationMagnitude / 1.1)
             state.phase = sub
-            if a.userAccelerationMagnitude >= 1.1 {
+            if a.userAccelerationMagnitude >= 0.85 {
                 state.stage = 1
                 state.stageElapsed = 0
             }
@@ -698,7 +698,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
             state.phase = 1
             return PuzzleEvaluation(isConditionMet: true, closeness: 1)
         }
-        let isLoud = a.micDecibels >= -18.0
+        let isLoud = a.micDecibels >= -22.0
         let isQuiet = a.micDecibels <= -35.0
         state.phase = clamp01((Double(a.micDecibels) + 60.0) / 42.0)
 
@@ -711,7 +711,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
             return PuzzleEvaluation(isConditionMet: false, closeness: stageCloseness(stage: 0, total: 2, sub: state.phase))
         } else {
             state.stageElapsed += dt
-            if state.stageElapsed > 1.5 {
+            if state.stageElapsed > 2.2 {
                 state.stage = 0
                 state.stageElapsed = 0
                 state.flagA = false
