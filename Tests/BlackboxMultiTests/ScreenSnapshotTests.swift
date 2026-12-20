@@ -229,7 +229,8 @@ final class ScreenSnapshotTests: XCTestCase {
 
         let controller = UIHostingController(
             rootView: view
-                .frame(width: size.width, height: size.height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
                 .environment(\.colorScheme, scheme)
         )
         controller.view.frame = window.bounds
