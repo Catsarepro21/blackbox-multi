@@ -18,6 +18,7 @@ final class PuzzleEngine {
 
     var progress: Double = 0.0
     var closeness: Double = 0.0
+    var sessionState: PuzzleSessionState = PuzzleSessionState()
     var isSolved: Bool = false
     var isOccluded: Bool = false
     var solvedIDs: Set<String> = []
@@ -146,7 +147,7 @@ final class PuzzleEngine {
     }
 
     func listenLocally() {
-        guard needsMicrophone, activePuzzleID == "blind-and-loud", !isHost, !isSolved else { return }
+        guard needsMicrophone, activePuzzle != nil, !isSolved else { return }
         needsMicrophone = false
         sensorHub.activate(.microphone)
     }
@@ -242,6 +243,7 @@ final class PuzzleEngine {
         localTelemetry.settingsStep = 0
         activePuzzleID = id
         holdTimer = HoldTimer(holdDuration: puzzle.holdDuration)
+        sessionState = PuzzleSessionState(stageCount: puzzle.stageCount)
         progress = 0.0
         closeness = 0.0
         isSolved = false
@@ -249,10 +251,11 @@ final class PuzzleEngine {
 
         sensorHub.deactivateAll()
         if !isSimulatorOverrideEnabled && startHardwareLoop {
-            var sensors = puzzle.requiredCapabilities
-            if id == "blind-and-loud" {
-                sensors = isHost ? [.motion, .proximity] : []
-                needsMicrophone = !isHost
+            let role: PlayerRole = puzzle.mode == .solo ? .alpha : localRole
+            var sensors = puzzle.requiredCapabilities(for: role)
+            if sensors.contains(.microphone) {
+                sensors.remove(.microphone)
+                needsMicrophone = true
             }
             sensorHub.activate(sensors)
         }
@@ -268,7 +271,6 @@ final class PuzzleEngine {
         }
 
         hapticEngine.prepare()
-
     }
 
     func exitPuzzle(broadcast: Bool = true) {
@@ -280,6 +282,7 @@ final class PuzzleEngine {
         activePuzzleID = nil
         progress = 0.0
         closeness = 0.0
+        sessionState = PuzzleSessionState()
         isOccluded = false
         isSolved = false
         holdTimer.reset()
@@ -313,6 +316,8 @@ final class PuzzleEngine {
         // Solo puzzles evaluate entirely locally without requiring a peer or broadcasting SyncPacket.
         if let puzzle = activePuzzle, puzzle.mode == .solo {
             guard !isSolved else { return }
+            if startHardwareLoop && !isSimulatorOverrideEnabled && puzzle.requiredCapabilities.contains(.microphone)
+                && !sensorHub.microphoneReady { return }
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
             if let setting = puzzle as? SettingsPuzzle, let appearance = appearanceSample {
                 let sample = PreferenceSample(dark: appearance.dark, type: appearance.type,
@@ -323,20 +328,32 @@ final class PuzzleEngine {
                 soloTelemetry.settingsStep = preferenceRun?.step ?? 0
                 localTelemetry.settingsStep = soloTelemetry.settingsStep
             }
-            let evaluation = puzzle.evaluate(
+            let previousStage = sessionState.stage
+            var nextState = sessionState
+            let evaluation = puzzle.step(
                 alpha: soloTelemetry,
                 beta: soloTelemetry,
-                uwb: effectiveUWBState
+                uwb: effectiveUWBState,
+                deltaTime: deltaTime,
+                state: &nextState
             )
+            sessionState = nextState
+            if nextState.stage > previousStage {
+                hapticEngine.playStageTick()
+            }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
             return
         }
 
         if connectionState == .connected {
+            if let puzzle = activePuzzle, startHardwareLoop && !isSimulatorOverrideEnabled {
+                localTelemetry.inputReady = !puzzle.requiredCapabilities(for: localRole).contains(.microphone)
+                    || sensorHub.microphoneReady
+            }
             localTelemetry.roundID = roundID
             localTelemetry.timestamp = ProcessInfo.processInfo.systemUptime
             multipeer.sendTelemetry(localTelemetry)
-            waitingForPeer = !isSimulatorOverrideEnabled && (lastRemoteTime == 0 ||
+            waitingForPeer = !isSimulatorOverrideEnabled && (!localTelemetry.inputReady || !remoteTelemetry.inputReady || lastRemoteTime == 0 ||
                 ProcessInfo.processInfo.systemUptime - lastRemoteTime > 0.65)
         }
 
@@ -351,11 +368,19 @@ final class PuzzleEngine {
             closeness = 0
             hapticEngine.stopContinuous()
         } else if let puzzle = activePuzzle, !isSolved {
-            let evaluation = puzzle.evaluate(
+            let previousStage = sessionState.stage
+            var nextState = sessionState
+            let evaluation = puzzle.step(
                 alpha: effectiveAlphaTelemetry,
                 beta: effectiveBetaTelemetry,
-                uwb: effectiveUWBState
+                uwb: effectiveUWBState,
+                deltaTime: deltaTime,
+                state: &nextState
             )
+            sessionState = nextState
+            if nextState.stage > previousStage {
+                hapticEngine.playStageTick()
+            }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
         }
 
@@ -367,8 +392,16 @@ final class PuzzleEngine {
                 solvedIDs: [],
                 isOccluded: isOccluded,
                 hostHoveredPuzzleID: localHoveredPuzzleID,
-                timestamp: ProcessInfo.processInfo.systemUptime
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                stage: sessionState.stage,
+                stageCount: sessionState.stageCount,
+                phase: sessionState.phase,
+                counter: sessionState.counter,
+                flagA: sessionState.flagA,
+                flagB: sessionState.flagB
             )
+            syncPacket.markerA = sessionState.markerA
+            syncPacket.markerB = sessionState.markerB
             syncPacket.roundID = roundID
             syncPacket.closeness = closeness
             multipeer.sendSync(syncPacket)
@@ -422,6 +455,16 @@ final class PuzzleEngine {
               packet.timestamp > lastSyncTime, !isSolved else { return }
         lastSyncTime = packet.timestamp
         closeness = packet.closeness
+        let previousStage = sessionState.stage
+        sessionState.stage = packet.stage
+        sessionState.stageCount = max(1, packet.stageCount)
+        sessionState.phase = packet.phase
+        sessionState.counter = packet.counter
+        sessionState.markerA = packet.markerA
+        sessionState.markerB = packet.markerB
+        sessionState.flagA = packet.flagA
+        sessionState.flagB = packet.flagB
+
         let wasSolved = isSolved
         let wasOccluded = isOccluded
 
@@ -438,6 +481,8 @@ final class PuzzleEngine {
         if !wasSolved && packet.isSolved {
             finishCapture()
             hapticEngine.playSolveSnap()
+        } else if packet.stage > previousStage {
+            hapticEngine.playStageTick()
         } else if !wasOccluded && packet.isOccluded {
             hapticEngine.playOcclusionTremor()
         } else if !packet.isSolved {
@@ -471,6 +516,7 @@ final class PuzzleEngine {
         isSolved = false
         progress = 0.0
         closeness = 0.0
+        sessionState = PuzzleSessionState()
         holdTimer.reset()
         userDefaults.removeObject(forKey: Self.solvedIDsKey)
     }

@@ -7,6 +7,10 @@ struct BlindAndLoudPuzzle: CoopPuzzle {
     let requiredCapabilities: SensorCapability = [.proximity, .microphone, .motion]
     let holdDuration: TimeInterval = 2.0
 
+    func requiredCapabilities(for role: PlayerRole) -> SensorCapability {
+        role == .alpha ? [.motion, .proximity] : [.microphone]
+    }
+
     func evaluate(alpha: TelemetryPacket, beta: TelemetryPacket, uwb: UWBState) -> PuzzleEvaluation {
         let alphaFaceDown = alpha.isProximityCovered && alpha.isFaceDown
         let betaLoud = beta.micDecibels >= -18.0

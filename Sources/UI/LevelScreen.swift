@@ -36,6 +36,16 @@ struct LevelScreen: View {
                 PuzzleCanvasView(engine: engine, puzzle: puzzle)
                     .environment(\.colorScheme, .dark)
             }
+            if puzzle.stageCount > 1 {
+                HStack(spacing: 7) {
+                    ForEach(0..<puzzle.stageCount, id: \.self) { stage in
+                        Capsule().fill(engine.isSolved || stage < engine.sessionState.stage ? tint : tint.opacity(0.25))
+                            .frame(width: stage == engine.sessionState.stage ? 21 : 8, height: 5)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Stage \(min(puzzle.stageCount, engine.sessionState.stage + 1)) of \(puzzle.stageCount)")
+            }
             if engine.needsMicrophone {
                 Button { engine.listenLocally() } label: {
                     Image(systemName: "mic.fill").frame(width: 52, height: 52)

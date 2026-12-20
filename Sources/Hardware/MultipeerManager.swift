@@ -23,7 +23,7 @@ final class MultipeerManager: NSObject {
     private var selected: MCPeerID?
     private var settleTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
-    private static let protocolTag = "orbit3"
+    private static let protocolTag = "orbit66"
 
     let localPeerIDString: String
     private(set) var connectionState: ConnectionState = .idle

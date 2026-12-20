@@ -114,16 +114,56 @@ struct PuzzleCanvasView: View {
                         accent: accent
                     )
                 default:
-                    drawDefaultPlugin(
-                        context: &context,
-                        theme: theme,
-                        frame: frameRect,
-                        center: center,
-                        progress: progress,
-                        closeness: closeness,
-                        isSolved: isSolved,
-                        accent: accent
-                    )
+                    if let kineticSolo = puzzle as? KineticSoloPuzzle {
+                        SoloCanvasRenderers.draw(
+                            mechanic: kineticSolo.mechanic,
+                            context: &context,
+                            input: SoloCanvasRenderers.RenderInput(
+                                theme: theme,
+                                frame: frameRect,
+                                center: center,
+                                time: time,
+                                telemetry: soloTelemetry,
+                                state: engine.sessionState,
+                                progress: progress,
+                                closeness: closeness,
+                                isSolved: isSolved,
+                                accent: accent
+                            )
+                        )
+                    } else if let kineticCoop = puzzle as? KineticCoopPuzzle {
+                        CoopCanvasRenderers.draw(
+                            mechanic: kineticCoop.mechanic,
+                            context: &context,
+                            input: CoopCanvasRenderers.RenderInput(
+                                theme: theme,
+                                frame: frameRect,
+                                center: center,
+                                time: time,
+                                role: role,
+                                alpha: alpha,
+                                beta: beta,
+                                uwb: uwb,
+                                state: engine.sessionState,
+                                progress: progress,
+                                closeness: closeness,
+                                isSolved: isSolved,
+                                isOccluded: isOccluded,
+                                accent: accent
+                            )
+                        )
+                    } else {
+                        drawDefaultPlugin(
+                            context: &context,
+                            theme: theme,
+                            frame: frameRect,
+                            center: center,
+                            progress: progress,
+                            closeness: closeness,
+                            isSolved: isSolved,
+                            accent: accent
+                        )
+                    }
                 }
 
                 // Crisp architectural solve stamp wave (flat ink/accent frame, zero glow)

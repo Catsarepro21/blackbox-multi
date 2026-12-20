@@ -10,6 +10,14 @@ struct SyncPacket: Codable, Equatable, Sendable {
     var isOccluded: Bool
     var hostHoveredPuzzleID: String?
     var timestamp: TimeInterval
+    var markerA: Double = 0
+    var markerB: Double = 0
+    var stage: Int = 0
+    var stageCount: Int = 1
+    var phase: Double = 0
+    var counter: Int = 0
+    var flagA: Bool = false
+    var flagB: Bool = false
 
     init(
         activePuzzleID: String? = nil,
@@ -18,7 +26,13 @@ struct SyncPacket: Codable, Equatable, Sendable {
         solvedIDs: Set<String> = [],
         isOccluded: Bool = false,
         hostHoveredPuzzleID: String? = nil,
-        timestamp: TimeInterval = 0
+        timestamp: TimeInterval = 0,
+        stage: Int = 0,
+        stageCount: Int = 1,
+        phase: Double = 0,
+        counter: Int = 0,
+        flagA: Bool = false,
+        flagB: Bool = false
     ) {
         self.activePuzzleID = activePuzzleID
         self.progress = progress
@@ -27,5 +41,11 @@ struct SyncPacket: Codable, Equatable, Sendable {
         self.isOccluded = isOccluded
         self.hostHoveredPuzzleID = hostHoveredPuzzleID
         self.timestamp = timestamp
+        self.stage = stage
+        self.stageCount = max(1, stageCount)
+        self.phase = phase
+        self.counter = counter
+        self.flagA = flagA
+        self.flagB = flagB
     }
 }

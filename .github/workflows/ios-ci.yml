@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/core-framework
+      - 'feat/**'
       - main
   pull_request:
     branches:
@@ -54,7 +55,7 @@ jobs:
             -derivedDataPath build/DerivedDataIPA
             CODE_SIGNING_ALLOWED=NO
             CODE_SIGNING_REQUIRED=NO
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_IDENTITY=""
             DEVELOPMENT_TEAM="")
           if command -v xcbeautify >/dev/null 2>&1; then
             "${CMD[@]}" | xcbeautify --renderer github-actions
@@ -136,3 +137,11 @@ jobs:
           else
             "${CMD[@]}"
           fi
+
+      - name: Upload rendered screen snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-snapshots
+          path: /tmp/blackbox-snapshots/*.png
+          if-no-files-found: warn

@@ -2,16 +2,19 @@ import Foundation
 
 enum PuzzleRegistry {
     static let all: [any CoopPuzzle] = [
-        // 2-Player Co-Op Levels
+        // 2-Player Co-Op Levels (3 original)
         TetherPuzzle(),
         EquivalentExchangePuzzle(),
         BlindAndLoudPuzzle(),
-        // 1-Player Solo Levels
+        // 1-Player Solo Levels (3 original)
         ContrastSoloPuzzle(),
         StillnessSoloPuzzle(),
         PolaritySoloPuzzle()
-    ] + FieldPuzzle.levels.map { $0 as any CoopPuzzle }
-      + SettingsPuzzle.allCases.map { $0 as any CoopPuzzle }
+    ]
+    + FieldPuzzle.levels.map { $0 as any CoopPuzzle }
+    + SettingsPuzzle.allCases.map { $0 as any CoopPuzzle }
+    + KineticSoloPuzzle.all.map { $0 as any CoopPuzzle }
+    + KineticCoopPuzzle.all.map { $0 as any CoopPuzzle }
 
     static var coopPuzzles: [any CoopPuzzle] {
         all.filter { $0.mode == .coop }
