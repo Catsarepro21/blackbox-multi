@@ -102,14 +102,15 @@ enum CoopCanvasRenderers {
     // 3. Duet Echo: Alternating call-and-response acoustic arcs
     private static func drawDuetEcho(_ ctx: inout GraphicsContext, _ r: RenderInput) {
         let locked = r.isSolved ? 3 : r.state.stage
-        let aX = r.center.x - r.frame.width * 0.24
-        let bX = r.center.x + r.frame.width * 0.24
+        let aX = r.center.x - r.frame.width * 0.20
+        let bX = r.center.x + r.frame.width * 0.20
+        let maxRingR = min(r.frame.width * 0.24, r.frame.height * 0.22)
         let aNorm = clamp01((Double(r.alpha.micDecibels) + 55.0) / 35.0)
         let bNorm = clamp01((Double(r.beta.micDecibels) + 55.0) / 35.0)
 
         for ring in 1...3 {
-            let ra = CGFloat(ring * 18) * CGFloat(0.5 + aNorm * 0.8)
-            let rb = CGFloat(ring * 18) * CGFloat(0.5 + bNorm * 0.8)
+            let ra = maxRingR * CGFloat(ring) / 3.0 * CGFloat(0.45 + aNorm * 0.55)
+            let rb = maxRingR * CGFloat(ring) / 3.0 * CGFloat(0.45 + bNorm * 0.55)
             ctx.stroke(Path(ellipseIn: CGRect(x: aX - ra, y: r.center.y - ra, width: ra * 2, height: ra * 2)),
                        with: .color(r.state.flagA ? r.accent : r.theme.mutedInk), style: StrokeStyle(lineWidth: 1.5))
             ctx.stroke(Path(ellipseIn: CGRect(x: bX - rb, y: r.center.y - rb, width: rb * 2, height: rb * 2)),
@@ -227,7 +228,7 @@ enum CoopCanvasRenderers {
     // 9. Domino: Two vertical slabs hinging down sequentially
     private static func drawDomino(_ ctx: inout GraphicsContext, _ r: RenderInput) {
         let baseY = r.center.y + 56
-        let slabH: CGFloat = 110
+        let slabH = min(r.frame.width * 0.32, r.frame.height * 0.26)
         let aAngle = max(0, min(.pi * 0.5, (.pi * 0.5) - r.alpha.pitch))
         let bAngle = max(0, min(.pi * 0.5, (.pi * 0.5) - r.beta.pitch))
 
@@ -236,7 +237,7 @@ enum CoopCanvasRenderers {
         floorLine.addLine(to: CGPoint(x: r.frame.maxX - 24, y: baseY))
         ctx.stroke(floorLine, with: .color(r.theme.ink), style: StrokeStyle(lineWidth: 2.0))
 
-        for (x, ang, isLocal) in [(r.center.x - 52, aAngle, r.role == .alpha), (r.center.x + 28, bAngle, r.role == .beta)] {
+        for (x, ang, isLocal) in [(r.center.x - r.frame.width * 0.26, aAngle, r.role == .alpha), (r.center.x + r.frame.width * 0.06, bAngle, r.role == .beta)] {
             let tip = CGPoint(x: x + CGFloat(sin(ang)) * slabH, y: baseY - CGFloat(cos(ang)) * slabH)
             var slab = Path()
             slab.move(to: CGPoint(x: x, y: baseY))
@@ -268,9 +269,10 @@ enum CoopCanvasRenderers {
 
     // 11. Flip Flop: Twin split-flap tiles flipping between ink & paper
     private static func drawFlipFlop(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let tileW: CGFloat = 86
-        let tileH: CGFloat = 128
-        for (cx, down, isLocal) in [(r.center.x - 58, r.alpha.isFaceDown, r.role == .alpha), (r.center.x + 58, r.beta.isFaceDown, r.role == .beta)] {
+        let tileW = min(76, r.frame.width * 0.34)
+        let tileH = min(120, r.frame.height * 0.34)
+        let dx = tileW * 0.5 + r.frame.width * 0.05
+        for (cx, down, isLocal) in [(r.center.x - dx, r.alpha.isFaceDown, r.role == .alpha), (r.center.x + dx, r.beta.isFaceDown, r.role == .beta)] {
             let rect = CGRect(x: cx - tileW * 0.5, y: r.center.y - tileH * 0.5, width: tileW, height: tileH)
             if down {
                 ctx.fill(Path(rect), with: .color(isLocal ? r.accent : r.theme.ink))
@@ -284,14 +286,18 @@ enum CoopCanvasRenderers {
 
     // 12. Power Handoff: Dual-bus electrical transfer diagram
     private static func drawPowerHandoff(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        for (cx, on, isLocal) in [(r.center.x - 62, r.alpha.isLowPowerMode, r.role == .alpha), (r.center.x + 62, r.beta.isLowPowerMode, r.role == .beta)] {
-            let box = CGRect(x: cx - 34, y: r.center.y - 54, width: 68, height: 108)
+        let boxW = min(64, r.frame.width * 0.30)
+        let boxH = min(104, r.frame.height * 0.30)
+        let dx = boxW * 0.5 + r.frame.width * 0.08
+        for (cx, on, isLocal) in [(r.center.x - dx, r.alpha.isLowPowerMode, r.role == .alpha), (r.center.x + dx, r.beta.isLowPowerMode, r.role == .beta)] {
+            let box = CGRect(x: cx - boxW * 0.5, y: r.center.y - boxH * 0.5, width: boxW, height: boxH)
             if on { ctx.fill(Path(box), with: .color(isLocal ? r.accent : r.theme.ink.opacity(0.75))) }
             ctx.stroke(Path(box), with: .color(r.theme.ink), style: StrokeStyle(lineWidth: 2.0))
         }
+        let gapHalf = dx - boxW * 0.5
         var link = Path()
-        link.move(to: CGPoint(x: r.center.x - 28, y: r.center.y))
-        link.addLine(to: CGPoint(x: r.center.x + 28, y: r.center.y))
+        link.move(to: CGPoint(x: r.center.x - gapHalf, y: r.center.y))
+        link.addLine(to: CGPoint(x: r.center.x + gapHalf, y: r.center.y))
         ctx.stroke(link, with: .color(r.accent), style: StrokeStyle(lineWidth: 3.0))
         SoloCanvasRenderers.drawStageBlocks(&ctx, theme: r.theme, frame: r.frame, stage: r.isSolved ? 3 : r.state.stage, total: 3, accent: r.accent)
     }
@@ -333,8 +339,11 @@ enum CoopCanvasRenderers {
 
     // 15. Shutter Duo: Stereoscopic twin viewfinder frames
     private static func drawShutterDuo(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        for (cx, snapped) in [(r.center.x - 60, r.state.flagA || r.isSolved), (r.center.x + 60, r.state.flagB || r.isSolved)] {
-            let f = CGRect(x: cx - 44, y: r.center.y - 54, width: 88, height: 108)
+        let frameW = min(76, r.frame.width * 0.34)
+        let frameH = min(104, r.frame.height * 0.30)
+        let dx = frameW * 0.5 + r.frame.width * 0.05
+        for (cx, snapped) in [(r.center.x - dx, r.state.flagA || r.isSolved), (r.center.x + dx, r.state.flagB || r.isSolved)] {
+            let f = CGRect(x: cx - frameW * 0.5, y: r.center.y - frameH * 0.5, width: frameW, height: frameH)
             if snapped { ctx.fill(Path(f), with: .color(r.accent.opacity(0.35))) }
             ctx.stroke(Path(f), with: .color(snapped ? r.accent : r.theme.ink), style: StrokeStyle(lineWidth: 2.0))
         }

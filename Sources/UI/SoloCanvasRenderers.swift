@@ -262,14 +262,15 @@ enum SoloCanvasRenderers {
 
     // 9. Dimmer Sweep: Tri-band optical aperture columns (low, high, mid)
     private static func drawDimmerSweep(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let colW: CGFloat = 44
+        let colW = min(40, r.frame.width * 0.18)
         let colH = r.frame.height * 0.48
+        let spacing = r.frame.width * 0.28
         let targets: [CGFloat] = [0.12, 0.88, 0.50]
         let locked = r.isSolved ? 3 : r.state.stage
         let live = CGFloat(clamp01(Double(r.telemetry.screenBrightness)))
 
         for i in 0..<3 {
-            let cx = r.center.x + CGFloat(i - 1) * 74
+            let cx = r.center.x + CGFloat(i - 1) * spacing
             let rect = CGRect(x: cx - colW * 0.5, y: r.center.y - colH * 0.5, width: colW, height: colH)
             let fillLevel = i < locked ? targets[i] : (i == locked ? live : 0)
             if fillLevel > 0.01 {
@@ -280,8 +281,8 @@ enum SoloCanvasRenderers {
             ctx.stroke(Path(rect), with: .color(r.theme.ink), style: StrokeStyle(lineWidth: 1.5))
             let ty = rect.maxY - colH * targets[i]
             var tick = Path()
-            tick.move(to: CGPoint(x: rect.minX - 8, y: ty))
-            tick.addLine(to: CGPoint(x: rect.maxX + 8, y: ty))
+            tick.move(to: CGPoint(x: rect.minX - 5, y: ty))
+            tick.addLine(to: CGPoint(x: rect.maxX + 5, y: ty))
             ctx.stroke(tick, with: .color(r.theme.ink), style: StrokeStyle(lineWidth: 2.0))
         }
     }
@@ -446,7 +447,8 @@ enum SoloCanvasRenderers {
 
     // 17. Covert Ops: Venetian stealth louvers
     private static func drawCovertOps(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let box = CGRect(x: r.center.x - 95, y: r.center.y - 95, width: 190, height: 190)
+        let side = min(r.frame.width * 0.72, r.frame.height * 0.44)
+        let box = CGRect(x: r.center.x - side * 0.5, y: r.center.y - side * 0.5, width: side, height: side)
         let slats = 6
         let slatH = box.height / CGFloat(slats)
         let closedRatio: CGFloat = r.telemetry.isProximityCovered ? 0.92 : CGFloat(1.0 - clamp01(Double(r.telemetry.screenBrightness))) * 0.75
