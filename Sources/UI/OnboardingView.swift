@@ -145,6 +145,15 @@ struct OnboardingView: View {
                     }
             )
         }
+        .overlay(alignment: .bottom) {
+            Button {
+                didComplete = true
+                engine.completeOnboarding()
+            } label: {
+                Image(systemName: "arrow.right").foregroundStyle(.white)
+                    .frame(width: 52, height: 52).background(.white.opacity(0.1), in: Circle())
+            }.accessibilityLabel("Skip calibration").padding(.bottom, 28)
+        }
         .onAppear {
             engine.beginOnboardingMotion()
         }

@@ -4,6 +4,7 @@ enum WireMessage: Codable, Sendable {
     case discoveryToken(Data)
     case telemetry(TelemetryPacket)
     case sync(SyncPacket)
-    case selectPuzzle(String?)
+    case selectPuzzle(String?, UUID)
+    case capabilities(Bool)
     case hoverPuzzle(String?)
 }

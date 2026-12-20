@@ -9,7 +9,7 @@ struct SwissTheme: Sendable {
 
     var background: Color {
         colorScheme == .dark
-            ? Color(red: 0.071, green: 0.071, blue: 0.071) // #121212 Charcoal Print
+            ? Orbit.void
             : Color(red: 0.957, green: 0.945, blue: 0.918) // #F4F1EA Bone Paper
     }
 

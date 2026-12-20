@@ -5,6 +5,7 @@ import UIKit
 
 @MainActor
 final class SensorHub {
+    var onIssue: ((String) -> Void)?
     private(set) var activeCapabilities: SensorCapability = []
 
     private var referenceCounts: [SensorCapability.RawValue: Int] = [:]
@@ -322,7 +323,11 @@ final class SensorHub {
         micStartTask = Task { @MainActor [weak self] in
             let granted = await AVAudioApplication.requestRecordPermission()
             guard let self, !Task.isCancelled else { return }
-            guard granted, self.activeCapabilities.contains(.microphone) else { return }
+            guard self.activeCapabilities.contains(.microphone) else { return }
+            guard granted else {
+                self.onIssue?("Allow microphone access in Settings, then reopen the level.")
+                return
+            }
             self.beginAudioCapture()
         }
     }
@@ -338,13 +343,14 @@ final class SensorHub {
             try audioSession.setAllowHapticsAndSystemSoundsDuringRecording(true)
             try audioSession.setActive(true)
         } catch {
+            onIssue?("Audio unavailable. Close other audio apps and retry.")
             return
         }
 
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
         let format = inputNode.outputFormat(forBus: 0)
-        guard format.channelCount > 0, format.sampleRate > 0 else { return }
+        guard format.channelCount > 0, format.sampleRate > 0 else { onIssue?("No microphone input available."); return }
 
         Self.installAudioTap(on: inputNode, format: format) { [weak self] decibels in
             Task { @MainActor [weak self] in
@@ -358,6 +364,7 @@ final class SensorHub {
             try engine.start()
             audioEngine = engine
         } catch {
+            onIssue?("Could not start the microphone.")
             inputNode.removeTap(onBus: 0)
         }
     }

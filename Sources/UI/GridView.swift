@@ -1,489 +1,184 @@
 import SwiftUI
+import UIKit
+
+enum Orbit {
+    static let void = Color(red: 0.026, green: 0.032, blue: 0.054)
+    static let hues = [
+        Color(red: 0.38, green: 0.86, blue: 0.99),
+        Color(red: 0.99, green: 0.59, blue: 0.43),
+        Color(red: 0.68, green: 0.58, blue: 1),
+        Color(red: 0.43, green: 0.92, blue: 0.72),
+        Color(red: 1, green: 0.77, blue: 0.35),
+        Color(red: 1, green: 0.48, blue: 0.64)
+    ]
+    static func levels(_ duo: Bool) -> [any CoopPuzzle] {
+        let list = duo ? PuzzleRegistry.coopPuzzles : PuzzleRegistry.soloPuzzles
+        let base = list.filter { !($0 is SettingsPuzzle) }
+        let added = list.filter { $0 is SettingsPuzzle }
+        return added + Array(base.dropFirst(3)) + Array(base.prefix(3))
+    }
+    static func tint(_ puzzle: any CoopPuzzle) -> Color {
+        let duo = puzzle.mode == .coop
+        let i = levels(duo).firstIndex { $0.id == puzzle.id } ?? 0
+        return hues[(i / 3 + (duo ? 2 : 0)) % hues.count]
+    }
+    static func icon(_ puzzle: any CoopPuzzle) -> String {
+        if let s = puzzle as? SettingsPuzzle { return s.symbols[0] }
+        let symbol = ["incline":"angle", "port":"rotate.left", "see-saw":"scalemass",
+                "equilibrium":"gyroscope", "tether":"antenna.radiowaves.left.and.right",
+                "right-angle":"triangle", "solo-polarity":"waveform.path.ecg"][puzzle.id] ?? puzzle.glyph
+        return UIImage(systemName: symbol) != nil ? symbol : "circle.dotted"
+    }
+}
+
+struct Starfield: View {
+    var body: some View {
+        Canvas { context, size in
+            for i in 1...130 {
+                let x = CGFloat((i * 317 + i * i * 17) % 991) / 991 * size.width
+                let y = CGFloat((i * 137 + i * i * 23) % 997) / 997 * size.height
+                let d: CGFloat = i % 11 == 0 ? 2 : 1
+                context.fill(Path(ellipseIn: CGRect(x: x, y: y, width: d, height: d)),
+                             with: .color(.white.opacity(i % 11 == 0 ? 0.24 : 0.12)))
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
 
 struct GridView: View {
     let engine: PuzzleEngine
-    var onOpenPairing: (() -> Void)? = nil
+    private var duo: Bool { engine.exploringTogether }
+    @State private var notice: String?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var linked: Bool { engine.connectionState == .connected }
+    private var levels: [any CoopPuzzle] { Orbit.levels(duo) }
 
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var localHoveredID: String?
-    @State private var lockedSpikeTimestamp: Date?
+    // Alternate the constellation direction every six puzzles.
+    static func point(_ i: Int, width: CGFloat, height: CGFloat) -> CGPoint {
+        let coordinates: [(CGFloat, CGFloat)] = [
+            (0.16, 0.32), (0.40, 0.16), (0.38, 0.54),
+            (0.65, 0.48), (0.84, 0.71), (0.57, 0.86)
+        ]
+        let p = coordinates[i % 6]
+        let band = i / 6
+        return CGPoint(x: (band % 2 == 0 ? p.0 : 1 - p.0) * width,
+                       y: (CGFloat(band) + p.1) * height)
+    }
 
     var body: some View {
-        let theme = SwissTheme(colorScheme: colorScheme)
-        let coopPuzzles = PuzzleRegistry.coopPuzzles
-        let soloPuzzles = PuzzleRegistry.soloPuzzles
+        GeometryReader { geo in
+            let width = min(geo.size.width, 460)
+            let rows = max(1, (levels.count + 5) / 6)
+            let height = max(192, min(290, (geo.size.height - 100) / CGFloat(rows)))
+            VStack(spacing: 0) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    sky(width, height)
+                        .opacity(duo && !linked && !engine.isSimulatorOverrideEnabled ? 0.48 : 1)
+                        .animation(reduced ? nil : .easeOut(duration: 0.7), value: linked)
+                        .frame(width: width, height: height * CGFloat(rows))
+                        .padding(.vertical, 10)
+                }
+                .id(duo)
+                .frame(maxWidth: .infinity)
+                .scrollBounceBehavior(.basedOnSize)
+                .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom)
+                    .overlay(Rectangle().padding(.vertical, 12)))
+                controls.padding(.vertical, 10)
+            }
+        }
+        .background(Starfield().ignoresSafeArea())
+        .foregroundStyle(.white)
+        .sensoryFeedback(.success, trigger: linked) { _, connected in connected }
+        .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+            Button("OK") { notice = nil }
+        }
+    }
 
-        GeometryReader { proxy in
-            let layout = GridLayout(
-                size: proxy.size,
-                coopCount: coopPuzzles.count,
-                soloCount: soloPuzzles.count
-            )
-
-            TimelineView(.animation) { timeline in
-                let now = timeline.date
-                let time = now.timeIntervalSinceReferenceDate
-                let spikeStrength = lockedSpikeStrength(now: now)
-
-                Canvas { context, _ in
-                    // Background drafting grid & outer frame
-                    theme.drawDraftingGrid(context: &context, rect: layout.outerFrame, step: 24)
-                    context.stroke(
-                        Path(layout.outerFrame),
-                        with: .color(theme.cellBorder),
-                        style: StrokeStyle(lineWidth: 1.0)
-                    )
-                    theme.drawRegistrationCrosshairs(context: &context, rect: layout.outerFrame, arm: 7)
-
-                    // Upper section: 2-Player Co-op wide stacked cells
-                    for (index, puzzle) in coopPuzzles.enumerated() where index < layout.coopRects.count {
-                        drawCoopCell(
-                            context: &context,
-                            theme: theme,
-                            puzzle: puzzle,
-                            rect: layout.coopRects[index],
-                            time: time,
-                            isSolved: engine.solvedIDs.contains(puzzle.id),
-                            isPlayable: engine.canPlay(puzzle),
-                            isPartnerHovering: engine.partnerHoveredPuzzleID == puzzle.id,
-                            isLocalHovering: localHoveredID == puzzle.id
-                        )
+    private func sky(_ width: CGFloat, _ height: CGFloat) -> some View {
+        let items = levels
+        let points = items.indices.map { Self.point($0, width: width, height: height) }
+        return ZStack(alignment: .topLeading) {
+            Canvas { context, _ in
+                for i in items.indices {
+                    let ink = Orbit.tint(items[i])
+                    let p = points[i]
+                    if i % 3 == 1 {
+                        let r = CGRect(x: p.x - 128, y: p.y - 128, width: 256, height: 256)
+                        context.fill(Path(ellipseIn: r), with: .radialGradient(
+                            Gradient(colors: [ink.opacity(0.10), .clear]), center: p, startRadius: 0, endRadius: 128))
                     }
-
-                    // Middle-lower row: 1-Player Solo square cells
-                    for (index, puzzle) in soloPuzzles.enumerated() where index < layout.soloRects.count {
-                        drawSoloCell(
-                            context: &context,
-                            theme: theme,
-                            puzzle: puzzle,
-                            rect: layout.soloRects[index],
-                            isSolved: engine.solvedIDs.contains(puzzle.id),
-                            isPlayable: engine.canPlay(puzzle),
-                            isLocalHovering: localHoveredID == puzzle.id
-                        )
+                    if i > 0 {
+                        var path = Path()
+                        path.move(to: points[i - 1])
+                        path.addLine(to: p)
+                        let bridge = i % 3 == 0
+                        context.stroke(path, with: .color(bridge ? .white.opacity(0.19) : ink.opacity(0.38)),
+                                       style: StrokeStyle(lineWidth: 1, dash: bridge ? [2, 6] : []))
                     }
-
-                    // Bottom strip: Live Seismograph Pairing Bar
-                    drawSeismographStrip(
-                        context: &context,
-                        theme: theme,
-                        rect: layout.seismographRect,
-                        state: engine.connectionState,
-                        time: time,
-                        spikeStrength: spikeStrength
-                    )
+                    if i % 3 == 2 {
+                        var arc = Path()
+                        arc.move(to: points[i - 2])
+                        arc.addLine(to: p)
+                        context.stroke(arc, with: .color(ink.opacity(0.23)), lineWidth: 1)
+                    }
                 }
-                .background(theme.background)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                        .onChanged { value in
-                            let hit = hitPuzzle(
-                                at: value.location,
-                                layout: layout,
-                                coopPuzzles: coopPuzzles,
-                                soloPuzzles: soloPuzzles
-                            )
-                            let nextID = hit.flatMap { engine.canPlay($0) ? $0.id : nil }
-                            if localHoveredID != nextID {
-                                localHoveredID = nextID
-                                if let hit, hit.mode == .coop, engine.canPlay(hit) {
-                                    engine.hoverPuzzle(nextID)
-                                } else {
-                                    engine.hoverPuzzle(nil)
-                                }
-                            }
-                        }
-                        .onEnded { value in
-                            localHoveredID = nil
-                            engine.hoverPuzzle(nil)
-
-                            if layout.seismographRect.contains(value.location) {
-                                onOpenPairing?()
-                                return
-                            }
-
-                            if let puzzle = hitPuzzle(
-                                at: value.location,
-                                layout: layout,
-                                coopPuzzles: coopPuzzles,
-                                soloPuzzles: soloPuzzles
-                            ) {
-                                if engine.canPlay(puzzle) {
-                                    engine.enterPuzzle(puzzle.id)
-                                } else if puzzle.mode == .coop {
-                                    engine.triggerLockedFeedback()
-                                    lockedSpikeTimestamp = Date()
-                                }
-                            }
-                        }
-                )
+            }.accessibilityHidden(true)
+            ForEach(items.indices, id: \.self) { i in
+                star(items[i], major: i % 3 == 1).position(points[i])
             }
         }
-        .background(theme.background)
-        .ignoresSafeArea()
     }
 
-    // MARK: - Layout Engine
-
-    private struct GridLayout {
-        let outerFrame: CGRect
-        let coopRects: [CGRect]
-        let soloRects: [CGRect]
-        let seismographRect: CGRect
-
-        init(size: CGSize, coopCount: Int, soloCount: Int) {
-            let sideMargin: CGFloat = 20
-            let topMargin: CGFloat = max(48, size.height * 0.065)
-            let bottomMargin: CGFloat = max(32, size.height * 0.045)
-            let gap: CGFloat = 12
-
-            let frameWidth = max(0, size.width - sideMargin * 2)
-            let frameHeight = max(0, size.height - topMargin - bottomMargin)
-            let outer = CGRect(x: sideMargin, y: topMargin, width: frameWidth, height: frameHeight)
-            self.outerFrame = outer
-
-            let inner = outer.insetBy(dx: 12, dy: 12)
-            let seismoHeight: CGFloat = min(74, max(56, inner.height * 0.105))
-            let soloCellSize: CGFloat = soloCount > 0
-                ? min((inner.width - gap * CGFloat(max(soloCount - 1, 0))) / CGFloat(soloCount), inner.height * 0.175)
-                : 0
-
-            let sectionGap: CGFloat = 16
-            let coopTotalHeight = max(
-                0,
-                inner.height - seismoHeight - soloCellSize - sectionGap * 2
-            )
-
-            // Upper 2-player co-op wide stacked cells
-            var coops: [CGRect] = []
-            if coopCount > 0 {
-                let rowHeight = max(0, (coopTotalHeight - gap * CGFloat(coopCount - 1)) / CGFloat(coopCount))
-                for idx in 0..<coopCount {
-                    let y = inner.minY + CGFloat(idx) * (rowHeight + gap)
-                    coops.append(CGRect(x: inner.minX, y: y, width: inner.width, height: rowHeight))
+    private func star(_ level: any CoopPuzzle, major: Bool) -> some View {
+        let ink = Orbit.tint(level)
+        let done = engine.solvedIDs.contains(level.id)
+        let size: CGFloat = major ? 52 : 42
+        return Button {
+            if duo && !linked && !engine.isSimulatorOverrideEnabled {
+                engine.triggerLockedFeedback()
+                if engine.connectionState == .idle { engine.exploreTogether() }
+            } else if !engine.canPlay(level) {
+                notice = "Both phones need Ultra Wideband."
+            } else { engine.chooseStar(level.id) }
+        } label: {
+            ZStack {
+                if major || done {
+                    Circle().stroke(ink.opacity(done ? 0.52 : 0.24), lineWidth: 1)
+                        .frame(width: size + 10, height: size + 10)
                 }
-            }
-            self.coopRects = coops
-
-            // Middle-lower 1-player solo compact horizontal row
-            var solos: [CGRect] = []
-            let soloY = inner.minY + coopTotalHeight + sectionGap
-            if soloCount > 0 {
-                let totalSoloWidth = soloCellSize * CGFloat(soloCount) + gap * CGFloat(soloCount - 1)
-                let startX = inner.midX - totalSoloWidth * 0.5
-                for idx in 0..<soloCount {
-                    let x = startX + CGFloat(idx) * (soloCellSize + gap)
-                    solos.append(CGRect(x: x, y: soloY, width: soloCellSize, height: soloCellSize))
+                Circle().fill(Orbit.void).frame(width: size, height: size)
+                Circle().fill(ink.opacity(done ? 1 : 0.075)).frame(width: size, height: size)
+                    .overlay(Circle().stroke(ink, lineWidth: major ? 1.8 : 1.3))
+                Image(systemName: Orbit.icon(level))
+                    .font(.system(size: major ? 20 : 16, weight: .medium))
+                    .foregroundStyle(done ? Orbit.void : ink)
+                if done {
+                    Image(systemName: "checkmark.circle.fill").font(.caption)
+                        .foregroundStyle(.white, Orbit.void).offset(x: size * 0.37, y: -size * 0.37)
                 }
+            }.frame(width: 56, height: 56).contentShape(Circle())
+        }.buttonStyle(.plain)
+        .accessibilityLabel(level.levelTitle).accessibilityValue(done ? "Solved" : "Unsolved")
+    }
+
+    private var controls: some View {
+        HStack(spacing: 5) {
+            ForEach([false, true], id: \.self) { mode in
+                Button {
+                    withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) {
+                        if mode { engine.exploreTogether() }
+                        else if duo { engine.stopPairing() }
+                    }
+                } label: {
+                    Image(systemName: mode ? "person.2.fill" : "person.fill")
+                        .foregroundStyle(duo == mode ? Orbit.void : Color.white.opacity(0.6))
+                        .frame(width: 60, height: 44)
+                        .background(duo == mode ? Color.white : .clear, in: Capsule())
+                }.accessibilityLabel(mode ? "Together" : "Solo")
+                    .accessibilityAddTraits(duo == mode ? .isSelected : [])
             }
-            self.soloRects = solos
-
-            // Bottom full-width live seismograph strip
-            let seismoY = inner.maxY - seismoHeight
-            self.seismographRect = CGRect(x: inner.minX, y: seismoY, width: inner.width, height: seismoHeight)
-        }
-    }
-
-    private func hitPuzzle(
-        at point: CGPoint,
-        layout: GridLayout,
-        coopPuzzles: [any CoopPuzzle],
-        soloPuzzles: [any CoopPuzzle]
-    ) -> (any CoopPuzzle)? {
-        for (index, puzzle) in coopPuzzles.enumerated() where index < layout.coopRects.count {
-            if layout.coopRects[index].contains(point) {
-                return puzzle
-            }
-        }
-        for (index, puzzle) in soloPuzzles.enumerated() where index < layout.soloRects.count {
-            if layout.soloRects[index].contains(point) {
-                return puzzle
-            }
-        }
-        return nil
-    }
-
-    private func lockedSpikeStrength(now: Date) -> Double {
-        guard let lockedSpikeTimestamp else { return 0.0 }
-        let elapsed = now.timeIntervalSince(lockedSpikeTimestamp)
-        guard elapsed >= 0, elapsed <= 0.75 else { return 0.0 }
-        return pow(1.0 - elapsed / 0.75, 2.0)
-    }
-
-    // MARK: - Cell Renderers
-
-    private func drawCoopCell(
-        context: inout GraphicsContext,
-        theme: SwissTheme,
-        puzzle: any CoopPuzzle,
-        rect: CGRect,
-        time: TimeInterval,
-        isSolved: Bool,
-        isPlayable: Bool,
-        isPartnerHovering: Bool,
-        isLocalHovering: Bool
-    ) {
-        let accent = SwissTheme.accent(for: puzzle.id, fallback: puzzle.accentColor)
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-
-        // Cell background fill (subtle paper contrast on local press)
-        if isLocalHovering && isPlayable {
-            context.fill(Path(rect), with: .color(theme.ink.opacity(0.05)))
-        } else {
-            context.fill(Path(rect), with: .color(theme.background))
-        }
-
-        // Diagonal drafting hatch when locked / disconnected
-        if !isPlayable {
-            theme.drawDiagonalHatch(context: &context, rect: rect, spacing: 11)
-        }
-
-        // Internal horizontal & vertical center drafting guide lines
-        var guides = Path()
-        guides.move(to: CGPoint(x: rect.minX, y: center.y))
-        guides.addLine(to: CGPoint(x: rect.maxX, y: center.y))
-        guides.move(to: CGPoint(x: center.x, y: rect.minY))
-        guides.addLine(to: CGPoint(x: center.x, y: rect.maxY))
-        context.stroke(guides, with: .color(theme.hairline), style: StrokeStyle(lineWidth: 0.75))
-
-        // Crisp 1pt sharp border
-        context.stroke(
-            Path(rect),
-            with: .color(isPlayable ? theme.cellBorder : theme.mutedInk),
-            style: StrokeStyle(lineWidth: isLocalHovering && isPlayable ? 2.0 : 1.0)
-        )
-
-        // Solid corner index square
-        let indexSize: CGFloat = 7
-        let indexRect = CGRect(
-            x: rect.minX + 8,
-            y: rect.minY + 8,
-            width: indexSize,
-            height: indexSize
-        )
-        context.fill(Path(indexRect), with: .color(isPlayable ? accent : accent.opacity(0.35)))
-
-        // Partner hover crisp inner registration frame pulse
-        if isPartnerHovering && isPlayable {
-            let phase = (time * 1.4).truncatingRemainder(dividingBy: 1.0)
-            let inset = CGFloat(3.0 + phase * 6.0)
-            context.stroke(
-                Path(rect.insetBy(dx: inset, dy: inset)),
-                with: .color(accent.opacity(1.0 - phase)),
-                style: StrokeStyle(lineWidth: 1.5)
-            )
-        }
-
-        // Twin interlocking ink circles (2-player motif)
-        let circleRadius = min(rect.height * 0.30, 32)
-        let overlapOffset = circleRadius * 0.56
-        let leftCenter = CGPoint(x: center.x - overlapOffset, y: center.y)
-        let rightCenter = CGPoint(x: center.x + overlapOffset, y: center.y)
-        let leftCircle = Path(ellipseIn: CGRect(
-            x: leftCenter.x - circleRadius,
-            y: leftCenter.y - circleRadius,
-            width: circleRadius * 2,
-            height: circleRadius * 2
-        ))
-        let rightCircle = Path(ellipseIn: CGRect(
-            x: rightCenter.x - circleRadius,
-            y: rightCenter.y - circleRadius,
-            width: circleRadius * 2,
-            height: circleRadius * 2
-        ))
-
-        // When solved, fill the overlapping vesica/lens region with flat matte Bauhaus accent
-        if isSolved {
-            context.drawLayer { layer in
-                layer.clip(to: leftCircle)
-                layer.fill(rightCircle, with: .color(isPlayable ? accent : accent.opacity(0.45)))
-            }
-        }
-
-        let strokeColor = isPlayable ? theme.ink : theme.mutedInk
-        context.stroke(leftCircle, with: .color(strokeColor), style: StrokeStyle(lineWidth: 1.5))
-        context.stroke(rightCircle, with: .color(strokeColor), style: StrokeStyle(lineWidth: 1.5))
-    }
-
-    private func drawSoloCell(
-        context: inout GraphicsContext,
-        theme: SwissTheme,
-        puzzle: any CoopPuzzle,
-        rect: CGRect,
-        isSolved: Bool,
-        isPlayable: Bool,
-        isLocalHovering: Bool
-    ) {
-        let accent = SwissTheme.accent(for: puzzle.id, fallback: puzzle.accentColor)
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-
-        context.fill(
-            Path(rect),
-            with: .color(isLocalHovering ? theme.ink.opacity(0.06) : theme.background)
-        )
-
-        // Internal subtle crosshair
-        var guides = Path()
-        guides.move(to: CGPoint(x: rect.minX, y: center.y))
-        guides.addLine(to: CGPoint(x: rect.maxX, y: center.y))
-        guides.move(to: CGPoint(x: center.x, y: rect.minY))
-        guides.addLine(to: CGPoint(x: center.x, y: rect.maxY))
-        context.stroke(guides, with: .color(theme.hairline), style: StrokeStyle(lineWidth: 0.5))
-
-        // 1pt sharp border
-        context.stroke(
-            Path(rect),
-            with: .color(isPlayable ? theme.cellBorder : theme.mutedInk),
-            style: StrokeStyle(lineWidth: isLocalHovering ? 2.0 : 1.0)
-        )
-
-        // Small solid corner index square
-        let indexSize: CGFloat = 5.5
-        context.fill(
-            Path(CGRect(x: rect.minX + 6, y: rect.minY + 6, width: indexSize, height: indexSize)),
-            with: .color(accent)
-        )
-
-        // Single Bauhaus glyph (square, circle, diamond)
-        let glyphRadius = min(rect.width, rect.height) * 0.24
-        let glyphPath = soloGlyphPath(for: puzzle.id, center: center, radius: glyphRadius)
-
-        if isSolved {
-            context.fill(glyphPath, with: .color(accent))
-            context.stroke(glyphPath, with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.25, lineJoin: .miter))
-        } else {
-            context.stroke(glyphPath, with: .color(theme.ink), style: StrokeStyle(lineWidth: 1.6, lineJoin: .miter))
-        }
-    }
-
-    private func soloGlyphPath(for id: String, center: CGPoint, radius: CGFloat) -> Path {
-        switch id {
-        case "solo-contrast":
-            return Path(CGRect(
-                x: center.x - radius,
-                y: center.y - radius,
-                width: radius * 2,
-                height: radius * 2
-            ))
-        case "solo-stillness":
-            return Path(ellipseIn: CGRect(
-                x: center.x - radius,
-                y: center.y - radius,
-                width: radius * 2,
-                height: radius * 2
-            ))
-        case "solo-polarity":
-            var diamond = Path()
-            diamond.move(to: CGPoint(x: center.x, y: center.y - radius * 1.15))
-            diamond.addLine(to: CGPoint(x: center.x + radius * 1.15, y: center.y))
-            diamond.addLine(to: CGPoint(x: center.x, y: center.y + radius * 1.15))
-            diamond.addLine(to: CGPoint(x: center.x - radius * 1.15, y: center.y))
-            diamond.closeSubpath()
-            return diamond
-        default:
-            return Path(CGRect(
-                x: center.x - radius,
-                y: center.y - radius,
-                width: radius * 2,
-                height: radius * 2
-            ))
-        }
-    }
-
-    // MARK: - Live Seismograph Pairing Strip
-
-    private func drawSeismographStrip(
-        context: inout GraphicsContext,
-        theme: SwissTheme,
-        rect: CGRect,
-        state: ConnectionState,
-        time: TimeInterval,
-        spikeStrength: Double
-    ) {
-        context.fill(Path(rect), with: .color(theme.background))
-        context.stroke(Path(rect), with: .color(theme.cellBorder), style: StrokeStyle(lineWidth: 1.0))
-
-        // Baseline hairline
-        var baseline = Path()
-        baseline.move(to: CGPoint(x: rect.minX, y: rect.midY))
-        baseline.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        context.stroke(baseline, with: .color(theme.hairline), style: StrokeStyle(lineWidth: 0.75))
-
-        // Precision ruler ticks along top and bottom edges
-        var ticks = Path()
-        let tickStep: CGFloat = 12
-        var x = rect.minX + tickStep
-        var idx = 1
-        while x < rect.maxX - 4 {
-            let len: CGFloat = idx.isMultiple(of: 4) ? 6.5 : 3.5
-            ticks.move(to: CGPoint(x: x, y: rect.minY))
-            ticks.addLine(to: CGPoint(x: x, y: rect.minY + len))
-            ticks.move(to: CGPoint(x: x, y: rect.maxY))
-            ticks.addLine(to: CGPoint(x: x, y: rect.maxY - len))
-            x += tickStep
-            idx += 1
-        }
-        context.stroke(ticks, with: .color(theme.mutedInk), style: StrokeStyle(lineWidth: 0.75))
-
-        // Live seismograph waveform
-        let baseAmplitude: Double
-        let freq: Double
-        let speed: Double
-        let waveColor: Color
-        switch state {
-        case .idle, .searching:
-            baseAmplitude = 0.14
-            freq = 0.045
-            speed = 2.4
-            waveColor = spikeStrength > 0.05 ? SwissTheme.vermilion : theme.ink
-        case .peerDetected:
-            baseAmplitude = 0.34
-            freq = 0.08
-            speed = 4.5
-            waveColor = SwissTheme.ochre
-        case .connecting:
-            baseAmplitude = 0.54
-            freq = 0.13
-            speed = 7.5
-            waveColor = SwissTheme.cobalt
-        case .connected:
-            baseAmplitude = 0.42
-            freq = 0.06
-            speed = 3.2
-            waveColor = SwissTheme.pine
-        }
-
-        let maxAmp = Double(rect.height * 0.34)
-        let samples = max(48, Int(rect.width / 2.5))
-        var wave = Path()
-
-        for step in 0...samples {
-            let t = Double(step) / Double(samples)
-            let px = rect.minX + CGFloat(t) * rect.width
-            // Window taper near strip edges
-            let envelope = sin(t * .pi)
-            let primary = sin(Double(px) * freq - time * speed)
-            let harmonic = 0.35 * sin(Double(px) * freq * 2.3 + time * speed * 1.4)
-
-            // Sharp damped shock spike in the middle when user taps a locked co-op cell
-            let distFromCenter = abs(t - 0.5) * 4.5
-            let spike = spikeStrength * exp(-distFromCenter * distFromCenter) * sin(Double(px) * 0.35 - time * 24.0)
-
-            let combined = (primary + harmonic) * baseAmplitude + spike * 0.95
-            let py = rect.midY + CGFloat(combined * maxAmp * envelope)
-
-            if step == 0 {
-                wave.move(to: CGPoint(x: px, y: py))
-            } else {
-                wave.addLine(to: CGPoint(x: px, y: py))
-            }
-        }
-
-        context.stroke(
-            wave,
-            with: .color(waveColor),
-            style: StrokeStyle(lineWidth: 1.5, lineCap: .butt, lineJoin: .miter)
-        )
+            if duo { LinkOrbit(state: engine.connectionState) }
+        }.padding(5).background(.white.opacity(0.085), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.10)))
     }
 }

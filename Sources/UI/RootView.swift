@@ -4,7 +4,7 @@ struct RootView: View {
     let engine: PuzzleEngine
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showPairingOverlay = false
+    @Environment(\.scenePhase) private var scenePhase
 
     #if DEBUG
     @State private var showDebugHarness = false
@@ -17,44 +17,32 @@ struct RootView: View {
         if let puzzle = engine.activePuzzle {
             return "puzzle:\(puzzle.id)"
         }
-        if showPairingOverlay {
-            return "pairing"
-        }
         return "grid"
     }
 
     var body: some View {
-        let theme = SwissTheme(colorScheme: colorScheme)
 
         ZStack {
-            theme.background
+            Orbit.void
                 .ignoresSafeArea()
 
             if !engine.isOnboarded {
-                OnboardingView(engine: engine)
+                OnboardingView(engine: engine).environment(\.colorScheme, .dark)
                     .transition(.opacity)
             } else if let puzzle = engine.activePuzzle {
-                PuzzleCanvasView(engine: engine, puzzle: puzzle)
+                LevelScreen(engine: engine, puzzle: puzzle).id(puzzle.id)
                     .transition(.opacity)
-            } else if showPairingOverlay {
-                PairingView(engine: engine) {
-                    showPairingOverlay = false
-                }
-                .transition(.opacity)
             } else {
-                GridView(engine: engine) {
-                    showPairingOverlay = true
-                }
+                GridView(engine: engine)
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: routeKey)
-        .onAppear {
-            engine.startPairing()
-        }
-        .onChange(of: engine.connectionState) { _, newState in
-            if newState == .connected {
-                showPairingOverlay = false
+        .animation(.easeInOut(duration: 0.23), value: routeKey)
+        .onChange(of: scenePhase) { _, phase in
+            if engine.activePuzzle is SettingsPuzzle {
+                engine.suspendSettings(phase != .active)
+            } else if phase == .background, engine.isOnboarded {
+                engine.stopPairing()
             }
         }
         #if DEBUG

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Observation
 
 @MainActor
@@ -107,14 +108,57 @@ final class PuzzleEngine {
 
     // MARK: - Pairing & Lifecycle
 
-    func startPairing() {
-        multipeer.start()
+    private var preferenceRun: PreferenceRun?
+    var appearanceSample: (dark: Bool, type: DynamicTypeSize)?
 
-        guard startHardwareLoop else { return }
-        startEvaluationLoop()
+    func suspendSettings(_ paused: Bool) {
+        guard let puzzle = activePuzzle as? SettingsPuzzle, !isSolved, startHardwareLoop else { return }
+        if paused {
+            stopLoop()
+            sensorHub.deactivateAll()
+        } else if loopTask == nil {
+            sensorHub.activate(puzzle.requiredCapabilities)
+            startEvaluationLoop()
+        }
+    }
+
+    private(set) var exploringTogether = false
+    private(set) var needsMicrophone = false
+    var peerUWB: Bool?
+    var sensorNotice: String?
+    var waitingForPeer = false
+    private(set) var roundID = UUID()
+    private var lastRemoteTime: TimeInterval = 0
+    private var lastSyncTime: TimeInterval = 0
+
+    func exploreTogether() {
+        exploringTogether = true
+        if startHardwareLoop && !isSimulatorOverrideEnabled { multipeer.start() }
+    }
+
+    func chooseStar(_ id: String) {
+        guard activePuzzle == nil, let puzzle = PuzzleRegistry.puzzle(for: id), canPlay(puzzle) else { return }
+        if puzzle.mode == .coop && !isHost && !isSimulatorOverrideEnabled {
+            multipeer.sendSelectPuzzle(id, round: UUID())
+        } else {
+            enterPuzzle(id)
+        }
+    }
+
+    func listenLocally() {
+        guard needsMicrophone, activePuzzleID == "blind-and-loud", !isHost, !isSolved else { return }
+        needsMicrophone = false
+        sensorHub.activate(.microphone)
+    }
+
+    private func stopLoop() {
+        loopTask?.cancel()
+        loopTask = nil
+        lastTickDate = nil
     }
 
     func stopPairing() {
+        exploringTogether = false
         loopTask?.cancel()
         loopTask = nil
         lastTickDate = nil
@@ -126,7 +170,7 @@ final class PuzzleEngine {
     }
 
     func canPlay(_ puzzle: any CoopPuzzle) -> Bool {
-        let hardwareAvailable = !puzzle.requiredCapabilities.requiresUWB || supportsUWB || isSimulatorOverrideEnabled
+        let hardwareAvailable = !puzzle.requiredCapabilities.requiresUWB || (supportsUWB && (peerUWB == true || (!startHardwareLoop && peerUWB == nil))) || isSimulatorOverrideEnabled
         switch puzzle.mode {
         case .solo:
             return hardwareAvailable
@@ -143,11 +187,13 @@ final class PuzzleEngine {
     // MARK: - Onboarding & Exit Hint
 
     func beginOnboardingMotion() {
+        if startHardwareLoop { startEvaluationLoop() }
         sensorHub.activate(.motion)
         hapticEngine.prepare()
     }
 
     func endOnboardingMotion() {
+        if activePuzzle == nil { stopLoop() }
         sensorHub.deactivate(.motion)
         hapticEngine.stopContinuous()
     }
@@ -159,6 +205,7 @@ final class PuzzleEngine {
     func completeOnboarding() {
         isOnboarded = true
         userDefaults.set(true, forKey: Self.onboardedKey)
+        if activePuzzle == nil { stopLoop() }
         sensorHub.deactivate(.motion)
         hapticEngine.playSolveSnap()
     }
@@ -176,24 +223,45 @@ final class PuzzleEngine {
         userDefaults.set(true, forKey: Self.exitHintShownKey)
     }
 
-    func enterPuzzle(_ id: String, broadcast: Bool = true) {
+    func enterPuzzle(_ id: String, broadcast: Bool = true, round: UUID = UUID()) {
         guard let puzzle = PuzzleRegistry.puzzle(for: id), canPlay(puzzle) else {
             return
         }
 
+        if puzzle.mode == .solo && connectionState != .idle { stopPairing() }
+        if puzzle.mode == .coop && broadcast && !isHost && !isSimulatorOverrideEnabled { return }
+        roundID = round
+        lastRemoteTime = 0
+        lastSyncTime = 0
+        remoteTelemetry = TelemetryPacket()
+        waitingForPeer = false
+        sensorNotice = nil
+        needsMicrophone = false
+        preferenceRun = nil
+        appearanceSample = nil
+        localTelemetry.settingsStep = 0
         activePuzzleID = id
         holdTimer = HoldTimer(holdDuration: puzzle.holdDuration)
         progress = 0.0
         closeness = 0.0
-        isSolved = solvedIDs.contains(id)
+        isSolved = false
         isOccluded = false
 
         sensorHub.deactivateAll()
-        if !isSimulatorOverrideEnabled {
-            sensorHub.activate(puzzle.requiredCapabilities)
+        if !isSimulatorOverrideEnabled && startHardwareLoop {
+            var sensors = puzzle.requiredCapabilities
+            if id == "blind-and-loud" {
+                sensors = isHost ? [.motion, .proximity] : []
+                needsMicrophone = !isHost
+            }
+            sensorHub.activate(sensors)
         }
 
-        if puzzle.requiredCapabilities.requiresUWB && supportsUWB && !isSimulatorOverrideEnabled {
+        if broadcast && puzzle.mode == .coop {
+            multipeer.sendSelectPuzzle(id, round: roundID)
+        }
+        if startHardwareLoop { startEvaluationLoop() }
+        if startHardwareLoop && puzzle.requiredCapabilities.requiresUWB && supportsUWB && !isSimulatorOverrideEnabled {
             uwbManager.startSession()
         } else {
             uwbManager.stopSession()
@@ -201,12 +269,13 @@ final class PuzzleEngine {
 
         hapticEngine.prepare()
 
-        if broadcast && puzzle.mode == .coop {
-            multipeer.sendSelectPuzzle(id)
-        }
     }
 
     func exitPuzzle(broadcast: Bool = true) {
+        stopLoop()
+        waitingForPeer = false
+        sensorNotice = nil
+        needsMicrophone = false
         let previousMode = activePuzzle?.mode
         activePuzzleID = nil
         progress = 0.0
@@ -220,7 +289,7 @@ final class PuzzleEngine {
         hapticEngine.stopContinuous()
 
         if broadcast && previousMode == .coop {
-            multipeer.sendSelectPuzzle(nil)
+            multipeer.sendSelectPuzzle(nil, round: roundID)
         }
     }
 
@@ -232,6 +301,7 @@ final class PuzzleEngine {
     // MARK: - Evaluation Loop
 
     func tick(deltaTime: TimeInterval) {
+        if isSolved { return }
         if !isSimulatorOverrideEnabled {
             localTelemetry = sensorHub.currentTelemetry(
                 senderID: multipeer.localPeerIDString,
@@ -242,7 +312,17 @@ final class PuzzleEngine {
 
         // Solo puzzles evaluate entirely locally without requiring a peer or broadcasting SyncPacket.
         if let puzzle = activePuzzle, puzzle.mode == .solo {
-            let soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            guard !isSolved else { return }
+            var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            if let setting = puzzle as? SettingsPuzzle, let appearance = appearanceSample {
+                let sample = PreferenceSample(dark: appearance.dark, type: appearance.type,
+                                              power: soloTelemetry.isLowPowerMode,
+                                              light: soloTelemetry.screenBrightness, volume: soloTelemetry.outputVolume)
+                if preferenceRun == nil { preferenceRun = PreferenceRun(origin: sample) }
+                preferenceRun?.sample(sample, for: setting, dt: deltaTime)
+                soloTelemetry.settingsStep = preferenceRun?.step ?? 0
+                localTelemetry.settingsStep = soloTelemetry.settingsStep
+            }
             let evaluation = puzzle.evaluate(
                 alpha: soloTelemetry,
                 beta: soloTelemetry,
@@ -253,14 +333,24 @@ final class PuzzleEngine {
         }
 
         if connectionState == .connected {
+            localTelemetry.roundID = roundID
+            localTelemetry.timestamp = ProcessInfo.processInfo.systemUptime
             multipeer.sendTelemetry(localTelemetry)
+            waitingForPeer = !isSimulatorOverrideEnabled && (lastRemoteTime == 0 ||
+                ProcessInfo.processInfo.systemUptime - lastRemoteTime > 0.65)
         }
 
         guard isHost || isSimulatorOverrideEnabled else {
             return
         }
 
-        if let puzzle = activePuzzle {
+        guard isSimulatorOverrideEnabled || connectionState == .connected else { return }
+        if waitingForPeer && !isSolved {
+            holdTimer.reset()
+            progress = 0
+            closeness = 0
+            hapticEngine.stopContinuous()
+        } else if let puzzle = activePuzzle, !isSolved {
             let evaluation = puzzle.evaluate(
                 alpha: effectiveAlphaTelemetry,
                 beta: effectiveBetaTelemetry,
@@ -270,15 +360,17 @@ final class PuzzleEngine {
         }
 
         if connectionState == .connected {
-            let syncPacket = SyncPacket(
+            var syncPacket = SyncPacket(
                 activePuzzleID: activePuzzleID,
                 progress: progress,
                 isSolved: isSolved,
-                solvedIDs: solvedIDs,
+                solvedIDs: [],
                 isOccluded: isOccluded,
                 hostHoveredPuzzleID: localHoveredPuzzleID,
-                timestamp: Date().timeIntervalSince1970
+                timestamp: ProcessInfo.processInfo.systemUptime
             )
+            syncPacket.roundID = roundID
+            syncPacket.closeness = closeness
             multipeer.sendSync(syncPacket)
         }
     }
@@ -299,6 +391,7 @@ final class PuzzleEngine {
         isSolved = nowSolved
 
         if !wasSolved && stepResult.isSolved {
+            finishCapture()
             solvedIDs.insert(puzzle.id)
             persistSolvedIDs()
             hapticEngine.playSolveSnap()
@@ -309,17 +402,26 @@ final class PuzzleEngine {
         }
     }
 
+    private func finishCapture() {
+        stopLoop()
+        sensorHub.deactivateAll()
+        uwbManager.stopSession()
+        waitingForPeer = false
+        hapticEngine.stopContinuous()
+    }
+
     // MARK: - Guest Synchronization
 
     func applySync(_ packet: SyncPacket) {
-        if packet.activePuzzleID != activePuzzleID {
-            if let newID = packet.activePuzzleID {
-                enterPuzzle(newID, broadcast: false)
-            } else {
-                exitPuzzle(broadcast: false)
-            }
+        guard activePuzzle?.mode != .solo else { return }
+        if activePuzzle == nil {
+            if packet.activePuzzleID == nil { partnerHoveredPuzzleID = packet.hostHoveredPuzzleID }
+            return
         }
-
+        guard packet.activePuzzleID == activePuzzleID, packet.roundID == roundID,
+              packet.timestamp > lastSyncTime, !isSolved else { return }
+        lastSyncTime = packet.timestamp
+        closeness = packet.closeness
         let wasSolved = isSolved
         let wasOccluded = isOccluded
 
@@ -327,14 +429,14 @@ final class PuzzleEngine {
         isOccluded = packet.isOccluded
         isSolved = packet.isSolved
 
-        if !packet.solvedIDs.isSubset(of: solvedIDs) {
-            solvedIDs.formUnion(packet.solvedIDs)
+        if packet.isSolved, let id = activePuzzleID, solvedIDs.insert(id).inserted {
             persistSolvedIDs()
         }
 
         partnerHoveredPuzzleID = packet.hostHoveredPuzzleID
 
         if !wasSolved && packet.isSolved {
+            finishCapture()
             hapticEngine.playSolveSnap()
         } else if !wasOccluded && packet.isOccluded {
             hapticEngine.playOcclusionTremor()
@@ -364,6 +466,7 @@ final class PuzzleEngine {
     }
 
     func resetSolvedProgress() {
+        if activePuzzle != nil { exitPuzzle() }
         solvedIDs.removeAll()
         isSolved = false
         progress = 0.0
@@ -391,12 +494,19 @@ final class PuzzleEngine {
                 let now = Date()
                 let delta = now.timeIntervalSince(self.lastTickDate ?? now)
                 self.lastTickDate = now
-                self.tick(deltaTime: max(delta, 1.0 / 60.0))
+                self.tick(deltaTime: min(0.15, max(delta, 0)))
             }
         }
     }
 
     private func configureCallbacks() {
+        sensorHub.onIssue = { [weak self] message in self?.sensorNotice = message }
+        multipeer.onCapabilities = { [weak self] supported in
+            guard let self, self.connectionState == .connected else { return }
+            let first = self.peerUWB == nil
+            self.peerUWB = supported
+            if first { self.multipeer.sendCapabilities(self.supportsUWB) }
+        }
         multipeer.onConnectionStateChanged = { [weak self] state, role in
             guard let self else { return }
             let wasConnected = (self.connectionState == .connected)
@@ -406,7 +516,12 @@ final class PuzzleEngine {
             } else if state == .idle {
                 self.localRole = .alpha
             }
-            if state != .connected {
+            if state == .connected {
+                self.multipeer.sendCapabilities(self.supportsUWB)
+            } else {
+                self.peerUWB = nil
+                self.remoteTelemetry = TelemetryPacket()
+                if self.activePuzzle?.mode == .coop { self.exitPuzzle(broadcast: false) }
                 self.partnerHoveredPuzzleID = nil
                 if wasConnected {
                     self.uwbManager.stopSession()
@@ -415,17 +530,16 @@ final class PuzzleEngine {
         }
 
         multipeer.onDiscoveryTokenReceived = { [weak self] tokenData in
-            self?.uwbManager.receiveRemoteToken(tokenData)
+            guard let self, !self.isSolved, self.activePuzzle?.requiredCapabilities.requiresUWB == true else { return }
+            self.uwbManager.receiveRemoteToken(tokenData)
         }
 
         multipeer.onTelemetryReceived = { [weak self] packet in
             guard let self else { return }
+            guard self.activePuzzle?.mode == .coop, packet.roundID == self.roundID,
+                  packet.timestamp > self.remoteTelemetry.timestamp else { return }
+            self.lastRemoteTime = ProcessInfo.processInfo.systemUptime
             self.remoteTelemetry = packet
-            self.partnerHoveredPuzzleID = packet.hoveredPuzzleID
-            self.updateDeterministicRole(
-                localPeerID: self.multipeer.localPeerIDString,
-                remotePeerID: packet.senderID
-            )
         }
 
         multipeer.onSyncReceived = { [weak self] packet in
@@ -435,11 +549,14 @@ final class PuzzleEngine {
             }
         }
 
-        multipeer.onSelectPuzzleReceived = { [weak self] puzzleID in
-            guard let self else { return }
+        multipeer.onSelectPuzzleReceived = { [weak self] puzzleID, round in
+            guard let self, self.connectionState == .connected, self.activePuzzle?.mode != .solo else { return }
             if let puzzleID {
-                self.enterPuzzle(puzzleID, broadcast: false)
-            } else {
+                guard self.activePuzzle == nil, PuzzleRegistry.puzzle(for: puzzleID)?.mode == .coop else { return }
+                // A serializes simultaneous choices. B only opens the acknowledged round.
+                if self.isHost { self.enterPuzzle(puzzleID) }
+                else { self.enterPuzzle(puzzleID, broadcast: false, round: round) }
+            } else if self.roundID == round {
                 self.exitPuzzle(broadcast: false)
             }
         }
