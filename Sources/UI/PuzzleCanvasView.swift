@@ -186,7 +186,6 @@ struct PuzzleCanvasView: View {
                     )
                 }
             }
-            .background(theme.background)
         }
         .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) {
             engine.exitPuzzle()

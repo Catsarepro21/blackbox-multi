@@ -37,6 +37,7 @@ struct LevelScreen: View {
                         .frame(width: 48, height: 48)
                 }.accessibilityLabel("Hint")
             }.padding(.horizontal, 12).foregroundStyle(.white.opacity(0.66))
+            .zIndex(1)
             if let settings = puzzle as? SettingsPuzzle {
                 switches(settings)
             } else if let field = puzzle as? FieldPuzzle {
