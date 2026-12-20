@@ -41,6 +41,14 @@ struct LinkOrbit: View {
                     )
                     OrbitDraw.celestialBody(&context, center: c, radius: 4.2, color: colA, bloomScale: 2.2)
 
+                case .peerDetected:
+                    // Partner star detected at periphery with faint harmonic ping
+                    let angle = t * 1.4
+                    let pA = CGPoint(x: c.x - 9, y: c.y)
+                    let pB = CGPoint(x: c.x + 11 + CGFloat(cos(angle)) * 2.5, y: c.y + CGFloat(sin(angle)) * 3.5)
+                    OrbitDraw.celestialBody(&context, center: pA, radius: 4.0, color: colA, bloomScale: 2.1)
+                    OrbitDraw.celestialBody(&context, center: pB, radius: 3.4, color: colB.opacity(0.85), bloomScale: 2.3)
+
                 case .connecting:
                     // Two stars spiraling inward on a capture trajectory with a nascent filament
                     let spread: CGFloat = 10.5 - CGFloat(sin(t * 2.2) * 2.0)
@@ -93,6 +101,15 @@ struct LinkOrbit: View {
     private var accessibilityText: String {
         switch state {
         case .connected: return "Connected to nearby player"
+        case .peerDetected:
+                    // Partner star detected at periphery with faint harmonic ping
+                    let angle = t * 1.4
+                    let pA = CGPoint(x: c.x - 9, y: c.y)
+                    let pB = CGPoint(x: c.x + 11 + CGFloat(cos(angle)) * 2.5, y: c.y + CGFloat(sin(angle)) * 3.5)
+                    OrbitDraw.celestialBody(&context, center: pA, radius: 4.0, color: colA, bloomScale: 2.1)
+                    OrbitDraw.celestialBody(&context, center: pB, radius: 3.4, color: colB.opacity(0.85), bloomScale: 2.3)
+
+                case .peerDetected: return "Nearby player detected"
         case .connecting: return "Establishing connection with nearby player"
         case .searching, .idle: return "Looking for one nearby player"
         }
@@ -116,7 +133,7 @@ struct MultiplayerSkyAura: View {
             Canvas { context, size in
                 let center = CGPoint(x: size.width * 0.5, y: size.height * 0.46)
                 let maxR = min(size.width, size.height) * 0.36
-                let isConnecting = state == .connecting
+                let isConnecting = state == .connecting || state == .peerDetected
 
                 // 3 expanding harmonic discovery rings
                 for i in 0..<3 {
