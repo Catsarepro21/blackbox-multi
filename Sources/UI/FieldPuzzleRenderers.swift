@@ -383,7 +383,11 @@ struct FieldPuzzleRendererView: View {
         axis.addLine(to: CGPoint(x: c.x, y: c.y + r * 1.05))
         OrbitDraw.luminousStroke(&ctx, path: axis, color: OrbitPalette.starlight.opacity(0.45), lineWidth: 1.0, glowOpacity: 0.14, dash: [4, 5])
 
-        let drawWing = { (angle: Double, side: CGFloat, col: Color) in
+        let wings: [(Double, CGFloat, Color)] = [
+            (a.roll, -1, role == .alpha ? accent : OrbitPalette.starlight.opacity(0.75)),
+            (-b.roll, 1, role == .beta ? accent : OrbitPalette.starlight.opacity(0.75))
+        ]
+        for (angle, side, col) in wings {
             let tip = CGPoint(x: c.x + side * CGFloat(cos(angle)) * r * 0.95, y: c.y - CGFloat(sin(angle)) * r * 0.95)
             var w = Path()
             w.move(to: c)
@@ -391,13 +395,15 @@ struct FieldPuzzleRendererView: View {
             OrbitDraw.luminousStroke(&ctx, path: w, color: col, lineWidth: 2.4, glowOpacity: 0.24)
             OrbitDraw.celestialBody(&ctx, center: tip, radius: 6.5, color: col, bloomScale: 2.4)
         }
-        drawWing(a.roll, -1, role == .alpha ? accent : OrbitPalette.starlight.opacity(0.75))
-        drawWing(-b.roll, 1, role == .beta ? accent : OrbitPalette.starlight.opacity(0.75))
     }
 
     // 13. Bookends: Twin parallel tilted monoliths framing a levitating orb
     private func drawBookends(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, b: TelemetryPacket, role: PlayerRole, p: Double) {
-        let drawMonolith = { (xOffset: CGFloat, pitch: Double, col: Color) in
+        let monoliths: [(CGFloat, Double, Color)] = [
+            (-r * 0.56, a.pitch, role == .alpha ? accent : OrbitPalette.starlight.opacity(0.75)),
+            (r * 0.56, b.pitch, role == .beta ? accent : OrbitPalette.starlight.opacity(0.75))
+        ]
+        for (xOffset, pitch, col) in monoliths {
             var layer = ctx
             layer.translateBy(x: c.x + xOffset, y: c.y)
             layer.rotate(by: .radians(max(-1.2, min(1.2, pitch)) - 0.78))
@@ -405,8 +411,6 @@ struct FieldPuzzleRendererView: View {
             layer.fill(Path(roundedRect: rect, cornerRadius: 7), with: .color(col.opacity(0.24)))
             OrbitDraw.luminousStroke(&layer, path: Path(roundedRect: rect, cornerRadius: 7), color: col, lineWidth: 1.6, glowOpacity: 0.22)
         }
-        drawMonolith(-r * 0.56, a.pitch, role == .alpha ? accent : OrbitPalette.starlight.opacity(0.75))
-        drawMonolith(r * 0.56, b.pitch, role == .beta ? accent : OrbitPalette.starlight.opacity(0.75))
         OrbitDraw.celestialBody(&ctx, center: c, radius: CGFloat(10 + p * 8), color: accent, bloomScale: 2.6)
     }
 
