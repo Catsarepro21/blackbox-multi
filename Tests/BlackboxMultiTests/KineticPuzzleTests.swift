@@ -4,6 +4,7 @@ import XCTest
 final class KineticPuzzleTests: XCTestCase {
     private typealias Frame = (alpha: TelemetryPacket, beta: TelemetryPacket, uwb: UWBState, dt: TimeInterval, repeats: Int)
 
+    @MainActor
     private func makeIsolatedEngine(supportsUWB: Bool = true) throws -> (PuzzleEngine, String) {
         let suite = "com.blackboxmulti.tests.kinetic.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
