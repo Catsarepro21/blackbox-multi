@@ -148,7 +148,7 @@ struct GridView: View {
                 // Spatial constellation sky canvas (culls offscreen nodes & filaments)
                 TimelineView(.animation(
                     minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced, active: scenePhase == .active, idle: true),
-                    paused: OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced, stationary: !isCoopDimmed && transition?.recentlySolvedPuzzleID == nil && engine.partnerHoveredPuzzleID == nil && solvedRatio == 0)
+                    paused: engine.activePuzzleID != nil || OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced, stationary: !isCoopDimmed && transition?.recentlySolvedPuzzleID == nil && engine.partnerHoveredPuzzleID == nil && solvedRatio == 0)
                 )) { clock in
                     let t = reduced ? 0.0 : clock.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
@@ -685,7 +685,7 @@ struct GridView: View {
             return
         }
         if !engine.canPlay(level) {
-            notice = "Both phones need Ultra Wideband."
+            notice = level.requiredCapabilities.requiresUWB ? "Both phones need Ultra Wideband." : "Required sensor unavailable."
             return
         }
 
@@ -797,7 +797,7 @@ struct GridView: View {
             }
             .accessibilityLabel(zoom < 0.64 ? "Zoom into constellation" : "Zoom to full universe overview")
 
-            if !duo {
+            if !duo && engine.activePuzzleID == nil {
                 OrbitUpdates()
             }
         }

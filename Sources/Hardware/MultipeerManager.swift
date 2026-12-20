@@ -18,6 +18,12 @@ private struct UncheckedSendableBox<Value>: @unchecked Sendable {
 final class MultipeerManager: NSObject {
     static let serviceType = "bbmulti"
 
+    var remoteID: String? { connectedRemotePeerID?.displayName }
+    var onReadiness: ((SensorCapability, UUID?) -> Void)?
+    func sendReadiness(_ missing: SensorCapability, previous: UUID?) {
+        send(.readiness(missing, previous), mode: .reliable)
+    }
+
     var onCapabilities: ((Bool) -> Void)?
     private var visible = Set<MCPeerID>()
     private var selected: MCPeerID?
@@ -270,6 +276,8 @@ final class MultipeerManager: NSObject {
             onSyncReceived?(packet)
         case .selectPuzzle(let puzzleID, let round):
             onSelectPuzzleReceived?(puzzleID, round)
+        case .readiness(let missing, let previous):
+            onReadiness?(missing, previous)
         case .capabilities(let uwb):
             onCapabilities?(uwb)
         case .hoverPuzzle(let puzzleID):
