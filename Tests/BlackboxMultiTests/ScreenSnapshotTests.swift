@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import BlackboxMulti
 
-/// Renders all core screens and all 60 puzzle screens via real UIWindow + UIHostingController
+/// Renders all core screens and all 60 puzzle screens via a scene-attached UIWindow + UIHostingController
 /// into crisp contact-sheet PNGs in `/tmp/blackbox-snapshots` for visual QA.
 @MainActor
 final class ScreenSnapshotTests: XCTestCase {
@@ -55,37 +55,43 @@ final class ScreenSnapshotTests: XCTestCase {
         let bg = SwissTheme(colorScheme: scheme).background
         let phoneSize = CGSize(width: 393, height: 852)
 
-        let img1 = renderHostedView(
+        let img1 = try renderHostedView(
             OnboardingView(engine: engineOnboarding),
             size: phoneSize,
-            scheme: scheme
+            scheme: scheme,
+            label: "Onboarding-\(scheme)"
         )
 
         UserDefaults.standard.set(false, forKey: "atlas.duo")
-        let img2 = renderHostedView(
+        let img2 = try renderHostedView(
             GridView(engine: engineSolo, pair: {}).background(bg),
             size: phoneSize,
-            scheme: scheme
+            scheme: scheme,
+            label: "GridSolo-\(scheme)"
         )
 
         UserDefaults.standard.set(true, forKey: "atlas.duo")
-        let img3 = renderHostedView(
+        let img3 = try renderHostedView(
             GridView(engine: engineCoop, pair: {}).background(bg),
             size: phoneSize,
-            scheme: scheme
+            scheme: scheme,
+            label: "GridCoop-\(scheme)"
         )
 
-        let img4 = renderHostedView(
+        let img4 = try renderHostedView(
             PairingView(engine: enginePair, close: {}).background(bg),
             size: phoneSize,
-            scheme: scheme
+            scheme: scheme,
+            label: "Pairing-\(scheme)"
         )
 
         let images = [img1, img2, img3, img4]
         let pad: CGFloat = 16
         let totalW = CGFloat(images.count) * phoneSize.width + CGFloat(images.count + 1) * pad
         let totalH = phoneSize.height + pad * 2
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH), format: format)
         let composite = renderer.image { ctx in
             let bgColor = scheme == .dark
                 ? UIColor(red: 0.071, green: 0.071, blue: 0.071, alpha: 1)
@@ -115,17 +121,20 @@ final class ScreenSnapshotTests: XCTestCase {
         var cardImages: [UIImage] = []
         cardImages.reserveCapacity(puzzles.count)
         for puzzle in puzzles {
-            let img = renderHostedView(
+            let img = try renderHostedView(
                 puzzlePreviewCard(for: puzzle),
                 size: cardSize,
-                scheme: .light
+                scheme: .light,
+                label: "Puzzle-\(puzzle.id)"
             )
             cardImages.append(img)
         }
 
         let totalW = CGFloat(columns) * cardSize.width + CGFloat(columns + 1) * pad
         let totalH = headerH + CGFloat(rows) * cardSize.height + CGFloat(rows + 1) * pad
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH), format: format)
         let composite = renderer.image { ctx in
             UIColor(red: 0.957, green: 0.945, blue: 0.918, alpha: 1).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
@@ -201,9 +210,26 @@ final class ScreenSnapshotTests: XCTestCase {
             .background(SwissTheme(colorScheme: .light).background)
     }
 
-    private func renderHostedView<V: View>(_ view: V, size: CGSize, scheme: ColorScheme) -> UIImage {
-        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+    private func renderHostedView<V: View>(
+        _ view: V,
+        size: CGSize,
+        scheme: ColorScheme,
+        label: String
+    ) throws -> UIImage {
+        let windowScene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first
+
+        let window: UIWindow
+        if let windowScene {
+            window = UIWindow(windowScene: windowScene)
+        } else {
+            window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        }
+        window.frame = CGRect(origin: .zero, size: size)
+        window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = (scheme == .dark) ? .dark : .light
+
         let bgColor = scheme == .dark
             ? UIColor(red: 0.071, green: 0.071, blue: 0.071, alpha: 1)
             : UIColor(red: 0.957, green: 0.945, blue: 0.918, alpha: 1)
@@ -221,7 +247,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
         controller.view.setNeedsLayout()
         controller.view.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
@@ -232,6 +258,50 @@ final class ScreenSnapshotTests: XCTestCase {
 
         window.isHidden = true
         window.rootViewController = nil
+
+        try assertNonUniformImage(image, label: label)
         return image
+    }
+
+    private func assertNonUniformImage(_ image: UIImage, label: String) throws {
+        let cgImage = try XCTUnwrap(image.cgImage, "Missing CGImage for \(label)")
+        let width = cgImage.width
+        let height = cgImage.height
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        guard let ctx = CGContext(
+            data: &buffer,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            XCTFail("Failed to create CGContext for \(label)")
+            return
+        }
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var distinctColors = Set<UInt32>()
+        let stepX = max(1, width / 24)
+        let stepY = max(1, height / 24)
+        for y in stride(from: 0, to: height, by: stepY) {
+            for x in stride(from: 0, to: width, by: stepX) {
+                let offset = y * bytesPerRow + x * 4
+                let r = UInt32(buffer[offset])
+                let g = UInt32(buffer[offset + 1])
+                let b = UInt32(buffer[offset + 2])
+                distinctColors.insert((r << 16) | (g << 8) | b)
+                if distinctColors.count >= 4 {
+                    return
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(
+            distinctColors.count,
+            2,
+            "Snapshot for \(label) rendered as a blank uniform frame"
+        )
     }
 }
