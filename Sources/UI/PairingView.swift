@@ -101,14 +101,6 @@ struct LinkOrbit: View {
     private var accessibilityText: String {
         switch state {
         case .connected: return "Connected to nearby player"
-        case .peerDetected:
-                    // Partner star detected at periphery with faint harmonic ping
-                    let angle = t * 1.4
-                    let pA = CGPoint(x: c.x - 9, y: c.y)
-                    let pB = CGPoint(x: c.x + 11 + CGFloat(cos(angle)) * 2.5, y: c.y + CGFloat(sin(angle)) * 3.5)
-                    OrbitDraw.celestialBody(&context, center: pA, radius: 4.0, color: colA, bloomScale: 2.1)
-                    OrbitDraw.celestialBody(&context, center: pB, radius: 3.4, color: colB.opacity(0.85), bloomScale: 2.3)
-
                 case .peerDetected: return "Nearby player detected"
         case .connecting: return "Establishing connection with nearby player"
         case .searching, .idle: return "Looking for one nearby player"
