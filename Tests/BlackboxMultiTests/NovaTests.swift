@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import BlackboxMulti
 
 final class NovaTests: XCTestCase {
@@ -68,6 +69,34 @@ final class NovaTests: XCTestCase {
             }
         }
         return t
+    }
+
+    func testDistinctArtworkAndRules() throws {
+        var shapes = Set<Int>()
+        var rules = Set<String>()
+        for puzzle in NovaPuzzle.all {
+            let path = try XCTUnwrap(NovaMark.path(puzzle.id, center: .zero, radius: 12))
+            XCTAssertFalse(path.isEmpty)
+            XCTAssertTrue(shapes.insert(puzzle.shape).inserted)
+            let signature = puzzle.beats.map { beat in
+                beat.gates.map { gate in
+                    "\(gate.partner)-\(gate.signal.rawValue)"
+                }.joined(separator: "+")
+            }.joined(separator: "/")
+            XCTAssertTrue(rules.insert(signature).inserted, puzzle.id)
+        }
+    }
+
+    func testEarlyScreenshotDoesNotCarryOver() throws {
+        let exposure = try XCTUnwrap(NovaPuzzle.all.first { $0.id == "exposure" })
+        var state = PuzzleSessionState()
+        for i in 0..<16 {
+            _ = exposure.step(alpha: TelemetryPacket(didTakeScreenshot: i >= 5), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        }
+        XCTAssertFalse(state.flagB)
+        _ = exposure.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        _ = exposure.step(alpha: TelemetryPacket(didTakeScreenshot: true), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        XCTAssertTrue(state.flagB)
     }
 
     func testAllNovaPathsAtDeviceCadence() throws {

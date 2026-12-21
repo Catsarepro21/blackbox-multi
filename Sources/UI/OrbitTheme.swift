@@ -255,6 +255,10 @@ enum OrbitGlyph {
         let style = StrokeStyle(lineWidth: max(1.15, radius * 0.13), lineCap: .round, lineJoin: .round)
         var path = Path()
 
+        if let mark = NovaMark.path(puzzleID, center: center, radius: radius) {
+            context.stroke(mark, with: .color(color), style: style)
+            return
+        }
         switch archetype(for: puzzleID) {
         case .inclination:
             path.move(to: CGPoint(x: center.x - radius * 0.72, y: center.y + radius * 0.45))

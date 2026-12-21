@@ -19,6 +19,11 @@ struct NovaCanvas: View {
             let radius = min(size.width, size.height) * 0.37
             let energy = engine.closeness
             OrbitDraw.radialBloom(&ctx, center: center, radius: radius * 1.35, color: tint, intensity: 0.06 + energy * 0.13)
+            if let mark = NovaMark.path(puzzle.id, center: center, radius: radius * 0.8) {
+                let completion = (Double(state.stage) + state.phase) / Double(puzzle.stageCount)
+                ctx.stroke(mark, with: .color(tint.opacity(0.13)), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                ctx.stroke(mark.trimmedPath(from: 0, to: completion), with: .color(tint.opacity(0.58)), lineWidth: 2)
+            }
             for i in gates.indices {
                 let color = gates[i].partner == guest ? tint : (tint == OrbitPalette.solarAmber ? OrbitPalette.celestialCyan : OrbitPalette.solarAmber)
                 let offset = CGFloat(i) - CGFloat(gates.count - 1) / 2

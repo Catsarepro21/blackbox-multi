@@ -12,6 +12,9 @@ enum CompletionFamily: String, CaseIterable, Sendable {
     case fragmentationReconstruction
 
     static func family(for puzzleID: String) -> CompletionFamily {
+        if let nova = NovaPuzzle.all.first(where: { $0.id == puzzleID }) {
+            return allCases[nova.shape % allCases.count]
+        }
         switch puzzleID {
         case "incline", "port", "keystone", "bookends", "right-angle", "prism-lock", "domino":
             return .geometricTransformation
