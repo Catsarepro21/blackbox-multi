@@ -70,7 +70,9 @@ struct LevelScreen: View {
 
                 // Purpose-built puzzle artwork (full visual prominence)
                 ZStack {
-                    if let settings = puzzle as? SettingsPuzzle {
+                    if let nova = puzzle as? NovaPuzzle {
+                        NovaCanvas(engine: engine, puzzle: nova, tint: tint)
+                    } else if let settings = puzzle as? SettingsPuzzle {
                         SettingsPuzzleRendererView(engine: engine, puzzle: settings, accent: tint)
                     } else if let field = puzzle as? FieldPuzzle {
                         FieldPuzzleRendererView(engine: engine, puzzle: field, accent: tint)

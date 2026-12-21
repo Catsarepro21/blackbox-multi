@@ -1,8 +1,10 @@
-# Field Atlas · Blackbox Multi
+# Orbit
 
-An iOS 17+ game with 36 solo and 30 two-phone puzzles. Move your phone or change its settings to bring each signal into range. Keep the signals aligned until the hold bar fills. Tap the lightbulb for a clue, the × to exit or the checkmark to return to the constellation. A check mark records a solve on this phone. Opening a completed puzzle starts a fresh attempt.
+An iOS 17+ game with 60 solo and 42 two-phone puzzles. Move your phone or change its settings to bring each signal into range. Keep the signals aligned until the hold bar fills. Tap the question mark for a clue or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
 
-The first three solo stars introduce tilt and banking. The six settings sequences are interleaved with motion and sound puzzles. Solid markers follow your inputs. After 20 seconds a hollow marker demonstrates a direction, after 60 seconds a second symbol appears, and after 120 seconds the optional hint lights up. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Small marks beneath a puzzle track its stages. Use the same 66-level build on both phones. Older builds use a different discovery version.
+Tap the gold sparkles to switch between the original sky and Nova. Each sky has separate solo and shared progress. Two constellations start open. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
+
+The first three solo stars introduce tilt and banking. The six settings sequences are interleaved with motion and sound puzzles. Solid markers follow your inputs. After 20 seconds a hollow marker demonstrates a direction, after 60 seconds a second symbol appears, and after 120 seconds the optional hint lights up. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Small marks beneath a puzzle track its stages. Use the same 102-level build on both phones. Older builds use a different discovery version.
 
 ## Together
 

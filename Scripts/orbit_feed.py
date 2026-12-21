@@ -32,7 +32,7 @@ def generate(path, revision, run):
     release = dict(version=version, buildVersion=str(run), date=stamp,
                    downloadURL=url, size=size, minOSVersion=info["MinimumOSVersion"])
     app = dict(name="Orbit", bundleIdentifier=bundle, developerName="Catsarepro21",
-               localizedDescription="66 wordless puzzles for one or two iPhones.",
+               localizedDescription="102 wordless puzzles for one or two iPhones.",
                iconURL=icon, tintColor="61CDDF", versions=[release],
                version=version, versionDate=stamp, downloadURL=url, size=size)
     return dict(name="Orbit", identifier="com.blackboxmulti.orbit.source",

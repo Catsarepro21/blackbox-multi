@@ -2,7 +2,7 @@ import XCTest
 @testable import BlackboxMulti
 
 final class ConstellationLayoutTests: XCTestCase {
-    func testAll66PuzzlesHaveNonOverlapping2DCoordinates() {
+    func testAll102PuzzlesHaveNonOverlapping2DCoordinates() {
         for duo in [false, true] {
             let ids = Orbit.levels(duo).map(\.id)
             let graph = ConstellationLayout.buildGraph(for: ids, duo: duo)
@@ -40,7 +40,7 @@ final class ConstellationLayoutTests: XCTestCase {
         }
     }
 
-    func testAll7CompletionFamiliesAreRepresentedAcross66Puzzles() {
+    func testAll7CompletionFamiliesAreRepresentedAcross102Puzzles() {
         let families = Set(PuzzleRegistry.all.map { CompletionFamily.family(for: $0.id) })
         XCTAssertEqual(families.count, CompletionFamily.allCases.count)
     }

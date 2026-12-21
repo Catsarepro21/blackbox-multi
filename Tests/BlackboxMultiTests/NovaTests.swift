@@ -1,0 +1,128 @@
+import XCTest
+@testable import BlackboxMulti
+
+final class NovaTests: XCTestCase {
+    // Each sample is one pose per player. A slash separates the phones.
+    let traces: [String:[String]] = [
+        "kite": ["l.9", "l.8r.6", "l-.4"],
+        "keyhole": ["r-.5", "r.5", "l1.4"],
+        "paper-plane": ["r-.6l.6", "r0", "r.6l-.5"],
+        "negative": ["b.2", "b.8", "b.21"],
+        "spectrum": ["b.25v.25", "b.75v.25"],
+        "afterimage": ["b.8l1.3", "b.2", "b.8"],
+        "rudder": ["y0", "y1.5", "y-1.5"],
+        "return-path": ["y0", "y2.9", "l.9", "y.1"],
+        "sunprint": ["b.7", "y-.8s1"],
+        "hourglass": ["l-.8", "l.9"],
+        "firefly": ["p1", "p0", "p1", "p0"],
+        "exposure": ["r0", "s1"],
+        "fold": ["b.2", "f1", "b.8"],
+        "lantern": ["c1b.7", "c1b.15", "c0b.2"],
+        "umbra": ["b.2p1", "b.8p0", "b.8p1"],
+        "breath": ["m-60", "m-30", "m-62"],
+        "ventriloquist": ["v0m-56", "v0m-18", "v.25m-53"],
+        "thunderhead": ["l1m-55", "l-.4m-20", "m-55"],
+        "ratchet": ["v0", "v.125", "v.0625", "v.25"],
+        "seesaw-key": ["r-.6v0", "r.6v.3", "r0v.12"],
+        "silhouette": ["b.75v.25", "b.35v.35", "b.35v0"],
+        "umbilical": ["d1b.2", "d1b.8", "d0b.7"],
+        "snowglobe": ["f1", "a.5", "a0"],
+        "pinhole": ["c1b.2", "c1s1b.2", "b.7"],
+        "drawbridge": ["l1.3/0", "l.7/l.7", "0/l1.3"],
+        "scissors": ["r-.6/l.8", "r.6/l-.6", "0/0"],
+        "dock": ["r-.6/l1.3", "r.6/l1.3", "f1/f1"],
+        "telegraph": ["p1/m-18", "p0/m-55", "m-20/p1"],
+        "conductor": ["l1/m-28", "l-.4/m-55", "r.6/m-20"],
+        "flashbulb": ["s1/p1", "p1/s1"],
+        "transducer": ["v.125/b.14", "v.375/b.39"],
+        "parallax": ["b.8/l1b.2", "b.2/l1b.8", "l1b.2/b.8"],
+        "darkroom": ["b.2/b.2", "s1/b.8", "b.2/b.2"],
+        "capacitor": ["d1/c1", "d0/c1", "d0/b.8"],
+        "earthquake": ["a.4/a0", "a0/a0", "a0/a.4", "a0/a0"],
+        "umbrellas": ["0/0", "p1/f1", "f1/p1", "0/0"]
+    ]
+
+    private func sample(_ code: Substring) -> TelemetryPacket {
+        var t = TelemetryPacket()
+        var rest = code
+        while let key = rest.first {
+            rest = rest.dropFirst()
+            let digits = rest.prefix { !$0.isLetter }
+            rest = rest.dropFirst(digits.count)
+            let n = Double(digits) ?? 0
+            switch key {
+            case "l": t.pitch = n
+            case "r": t.roll = n
+            case "y": t.yaw = n
+            case "a": t.userAccelerationMagnitude = n
+            case "f": t.gravityZ = n
+            case "m": t.micDecibels = Float(n)
+            case "p": t.isProximityCovered = n == 1
+            case "c": t.isLowPowerMode = n == 1
+            case "d": t.isCharging = n == 1
+            case "s": t.didTakeScreenshot = n == 1
+            case "b": t.screenBrightness = Float(n)
+            case "v": t.outputVolume = Float(n)
+            case "0": break
+            default: XCTFail("Unknown signal")
+            }
+        }
+        return t
+    }
+
+    func testAllNovaPathsAtDeviceCadence() throws {
+        XCTAssertEqual(Set(NovaPuzzle.all.map(\.id)), Set(traces.keys))
+        for puzzle in NovaPuzzle.all {
+            let steps = try XCTUnwrap(traces[puzzle.id])
+            var state = PuzzleSessionState()
+            XCTAssertEqual(steps.count, puzzle.stageCount)
+            for (index, step) in steps.enumerated() {
+                let pair = step.split(separator: "/")
+                let a = sample(pair[0])
+                let b = pair.count == 2 ? sample(pair[1]) : a
+                if puzzle.id == "exposure" && index == 1 {
+                    while state.totalElapsed < 1.1 {
+                        _ = puzzle.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 1.0/15, state: &state)
+                    }
+                }
+                for _ in 0..<90 {
+                    _ = puzzle.step(alpha: a, beta: b, uwb: .empty, deltaTime: 1.0/15, state: &state)
+                    if state.stage > index || state.flagB { break }
+                }
+                XCTAssertTrue(state.stage > index || state.flagB, "\(puzzle.id) stage \(index)")
+            }
+            XCTAssertTrue(state.flagB, puzzle.id)
+        }
+    }
+
+    func testNoIdleWinsAndNoSoloSolutionsForSharedLevels() {
+        for puzzle in NovaPuzzle.all {
+            var state = PuzzleSessionState()
+            for _ in 0..<120 {
+                let evaluation = puzzle.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+                XCTAssertFalse(evaluation.isConditionMet, puzzle.id)
+            }
+            if puzzle.mode == .coop {
+                XCTAssertFalse(puzzle.requiredCapabilities(for: .alpha).isEmpty)
+                XCTAssertFalse(puzzle.requiredCapabilities(for: .beta).isEmpty)
+            }
+        }
+    }
+
+    func testProgressAcrossIndependentSkies() throws {
+        for duo in [false,true] {
+            let original = Orbit.sky(duo, nova: false).map(\.id)
+            let nova = Orbit.sky(duo, nova: true).map(\.id)
+            XCTAssertEqual(original.count, duo ? 30 : 36)
+            XCTAssertEqual(nova.count, duo ? 12 : 24)
+            var solved = Set(original)
+            XCTAssertEqual(OrbitProgress(ids: nova, solvedIDs: solved).open, 2)
+            for _ in nova {
+                let path = OrbitProgress(ids: nova, solvedIDs: solved)
+                let index = try XCTUnwrap(path.next)
+                XCTAssertTrue(solved.insert(nova[index]).inserted)
+            }
+            XCTAssertEqual(OrbitProgress(ids: nova, solvedIDs: solved).crowns.count, nova.count / 3)
+        }
+    }
+}
