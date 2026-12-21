@@ -13,6 +13,7 @@ struct FieldPuzzleRendererView: View {
     var body: some View {
         let a = puzzle.mode == .solo && !engine.isSimulatorOverrideEnabled ? engine.localTelemetry : engine.effectiveAlphaTelemetry
         let b = engine.effectiveBetaTelemetry
+        let state = engine.sessionState
         let role = engine.localRole
         let progress = OrbitDraw.clamp01(engine.isSolved ? 1.0 : engine.progress)
         let closeness = OrbitDraw.clamp01(engine.isSolved ? 1.0 : engine.closeness)
@@ -32,13 +33,13 @@ struct FieldPuzzleRendererView: View {
                 switch puzzle.id {
                 // 9 Solo Field Puzzles
                 case "incline": drawIncline(&context, c: center, r: R, a: a, p: progress)
-                case "port": drawPort(&context, c: center, r: R, a: a, p: progress)
+                case "port": drawPort(&context, c: center, r: R, a: a, state: state)
                 case "blackout": drawBlackout(&context, c: center, r: R, a: a, p: progress, t: time)
                 case "sundial": drawSundial(&context, c: center, r: R, a: a, p: progress)
                 case "eclipse": drawEclipse(&context, c: center, r: R, a: a, p: progress)
                 case "reserve": drawReserve(&context, c: center, r: R, a: a, p: progress)
                 case "anchor": drawAnchor(&context, c: center, r: R, a: a, p: progress, t: time)
-                case "keystone": drawKeystone(&context, c: center, r: R, a: a, p: progress)
+                case "keystone": drawKeystone(&context, c: center, r: R, a: a, mask: state.counter)
                 case "north-star": drawNorthStar(&context, c: center, r: R, a: a, p: progress, t: time)
 
                 // 9 Co-Op Field Puzzles (complementary dual-device structures)
@@ -98,30 +99,36 @@ struct FieldPuzzleRendererView: View {
         ctx.fill(Path(ellipseIn: CGRect(x: pivot.x - 4, y: pivot.y - 4, width: 8, height: 8)), with: .color(OrbitPalette.starlight))
     }
 
-    // 2. Port: Banked orbital gimbal rolling left (-40°) into a crescent dock
-    private func drawPort(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, p: Double) {
-        OrbitDraw.astrolabeRing(&ctx, center: c, radius: r, color: OrbitPalette.starlight.opacity(0.16), ticks: 24, tickLength: 4)
-
-        // Target left-bank arc (-0.85 ... -0.55 rad)
-        var dock = Path()
-        dock.addArc(center: c, radius: r, startAngle: .radians(.pi - 0.85), endAngle: .radians(.pi - 0.55), clockwise: false)
-        OrbitDraw.luminousStroke(&ctx, path: dock, color: accent.opacity(0.85), lineWidth: 5.5, glowOpacity: 0.25)
-
-        // Live horizon gimbal bar rotated by roll
-        let roll = max(-1.4, min(1.4, a.roll))
-        let pitchOffset = CGFloat(max(-1.0, min(1.0, a.pitch)) * Double(r) * 0.35)
-        var layer = ctx
-        layer.translateBy(x: c.x, y: c.y + pitchOffset)
-        layer.rotate(by: .radians(roll))
-
-        var wing = Path()
-        wing.move(to: CGPoint(x: -r * 0.92, y: 0))
-        wing.addLine(to: CGPoint(x: r * 0.92, y: 0))
-        OrbitDraw.luminousStroke(&layer, path: wing, color: accent, lineWidth: 2.0, glowOpacity: 0.22)
-
-        // Wingtip satellites
-        OrbitDraw.celestialBody(&layer, center: CGPoint(x: -r * 0.92, y: 0), radius: 6.5, color: accent, bloomScale: 2.4)
-        ctx.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(OrbitPalette.starlight.opacity(0.45)))
+    private func drawPort(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, state: PuzzleSessionState) {
+        func point(_ u: Double) -> CGPoint {
+            CGPoint(x: c.x + r * (2 * u - 1), y: c.y + r * (0.25 - 0.85 * sin(.pi * u)))
+        }
+        let armed = state.stage > 0
+        let target = point(armed ? 1 : 0)
+        var rail = Path()
+        rail.move(to: point(0))
+        for i in 1...60 { rail.addLine(to: point(Double(i)/60)) }
+        ctx.stroke(rail, with: .color(accent.opacity(armed ? 0.6 : 0.23)),
+                   style: StrokeStyle(lineWidth: 1.5, dash: [3, 7]))
+        for radius in [13.0, 19.0] {
+            ctx.stroke(Path(ellipseIn: CGRect(x: target.x-radius, y: target.y-radius, width: radius*2, height: radius*2)),
+                       with: .color(accent.opacity(radius == 13 ? 0.95 : 0.4)), lineWidth: 1.5)
+        }
+        let pull = max(0, min(1, (a.roll + 0.52) / 0.94))
+        let u = state.flagA ? state.phase : (armed ? pull * 0.22 : pull * 0.8)
+        if state.flagA {
+            for i in 1...14 {
+                let t = Double(i) / 14
+                OrbitDraw.celestialBody(&ctx, center: point(max(0, u - t * 0.36)), radius: 6*(1-t)+0.3, color: accent.opacity(1-t))
+            }
+        } else if armed {
+            var sling = Path()
+            sling.move(to: CGPoint(x: c.x-r, y: c.y-r*0.25))
+            sling.addLine(to: point(u))
+            sling.addLine(to: CGPoint(x: c.x-r*0.5, y: c.y+r*0.45))
+            ctx.stroke(sling, with: .color(accent), lineWidth: 2)
+        }
+        OrbitDraw.celestialBody(&ctx, center: point(u), radius: armed ? 11 : 8, color: accent)
     }
 
     // 3. Blackout: Collapsing light aperture & silencing acoustic ripples fading into lunar void
@@ -148,6 +155,11 @@ struct FieldPuzzleRendererView: View {
         ctx.fill(Path(ellipseIn: CGRect(x: c.x - sunR, y: c.y - sunR, width: sunR * 2, height: sunR * 2)),
                  with: .color(OrbitPalette.solarAmber.opacity(0.18 + light * 0.72)))
 
+        if engine.sessionState.stage == 1 {
+            let dawn = r * 0.348
+            ctx.stroke(Path(ellipseIn: CGRect(x: c.x-dawn, y: c.y-dawn, width: dawn*2, height: dawn*2)),
+                       with: .color(OrbitPalette.solarAmber), style: StrokeStyle(lineWidth: 2, dash: [2,5]))
+        }
         // Calm void ring at center (target stillness)
         let coreR = r * 0.24
         ctx.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)), with: .color(OrbitPalette.oledBlack))
@@ -201,7 +213,7 @@ struct FieldPuzzleRendererView: View {
                    with: .color(OrbitPalette.starlight.opacity(0.28)), style: StrokeStyle(lineWidth: 1.0))
 
         // Diamond-ring flare when aligned
-        if upright > 0.7 && covered > 0.5 {
+        if engine.sessionState.stage == 1 || (upright > 0.7 && covered > 0.5) {
             let flare = CGPoint(x: c.x + sunR * 0.72, y: c.y - sunR * 0.72)
             OrbitDraw.celestialBody(&ctx, center: flare, radius: 5.5, color: OrbitPalette.starlight, bloomScale: 3.2, bloomIntensity: 0.45)
         }
@@ -261,36 +273,28 @@ struct FieldPuzzleRendererView: View {
         ctx.stroke(socket, with: .color(OrbitPalette.starlight.opacity(0.32)), style: StrokeStyle(lineWidth: 1.0, dash: [4, 4]))
     }
 
-    // 8. Keystone: Isometric 2-axis architectural diamond locking into a socket at 30°/30°
-    private func drawKeystone(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, p: Double) {
-        // Target isometric socket at (+0.525, +0.525) normalized
-        let targetPt = CGPoint(x: c.x + r * 0.36, y: c.y - r * 0.36)
-        let socket = OrbitDraw.polygonPath(center: targetPt, radius: 26, sides: 4)
-        ctx.stroke(socket, with: .color(accent.opacity(0.55)), style: StrokeStyle(lineWidth: 1.4, dash: [5, 4]))
-
-        // Subtle isometric grid axes
-        var axes = Path()
-        axes.move(to: CGPoint(x: c.x - r, y: c.y))
-        axes.addLine(to: CGPoint(x: c.x + r, y: c.y))
-        axes.move(to: CGPoint(x: c.x, y: c.y - r))
-        axes.addLine(to: CGPoint(x: c.x, y: c.y + r))
-        ctx.stroke(axes, with: .color(OrbitPalette.starlight.opacity(0.14)), style: StrokeStyle(lineWidth: 0.9))
-
-        // Live floating keystone responding to roll (X) & pitch (Y)
-        let x = c.x + CGFloat(max(-1.0, min(1.0, a.roll / 1.45))) * r
-        let y = c.y - CGFloat(max(-1.0, min(1.0, a.pitch / 1.45))) * r
-        let stonePt = CGPoint(x: x, y: y)
-
-        var tether = Path()
-        tether.move(to: stonePt)
-        tether.addLine(to: targetPt)
-        ctx.stroke(tether, with: .color(accent.opacity(0.28)), style: StrokeStyle(lineWidth: 1.0, dash: [3, 4]))
-
-        let outer = OrbitDraw.polygonPath(center: stonePt, radius: 22, sides: 4)
-        let inner = OrbitDraw.polygonPath(center: stonePt, radius: 10, sides: 4)
-        ctx.fill(outer, with: .color(accent.opacity(0.22 + p * 0.45)))
-        OrbitDraw.luminousStroke(&ctx, path: outer, color: accent, lineWidth: 1.8, glowOpacity: 0.24)
-        ctx.fill(inner, with: .color(OrbitPalette.starlight))
+    private func drawKeystone(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, mask: Int) {
+        let scale = r * 1.42
+        func position(_ roll: CGFloat, _ pitch: CGFloat) -> CGPoint {
+            CGPoint(x: c.x + scale * roll, y: c.y + scale * (0.12 - pitch))
+        }
+        let sites = FieldPuzzle.stars.map { position($0.x, $0.y) }
+        let cursor = position(max(-0.82, min(0.82, a.roll)), max(-0.67, min(0.91, a.pitch)))
+        for i in sites.indices {
+            let pt = sites[i], j = (i+1)%sites.count
+            let lit = mask & (1 << i) != 0
+            let joined = lit && mask & (1 << j) != 0
+            var line = Path()
+            line.move(to: pt)
+            line.addLine(to: sites[j])
+            ctx.stroke(line, with: .color(accent.opacity(joined ? 0.9 : 0.16)), lineWidth: joined ? 2 : 1)
+            let d = scale * FieldPuzzle.captureRadius
+            let ring = Path(ellipseIn: CGRect(x: pt.x-d, y: pt.y-d, width: d*2, height: d*2))
+            ctx.stroke(ring, with: .color(accent.opacity(lit ? 0.32 : 0.85)),
+                       style: StrokeStyle(lineWidth: 1.5, dash: lit ? [] : [3, 5]))
+            if lit { OrbitDraw.celestialBody(&ctx, center: pt, radius: 9, color: accent) }
+        }
+        OrbitDraw.celestialBody(&ctx, center: cursor, radius: 7, color: .white)
     }
 
     // 9. North Star: Flat astrolabe compass with magnetic particle streams converging on polar star

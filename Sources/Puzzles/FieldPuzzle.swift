@@ -89,22 +89,77 @@ struct FieldPuzzle: CoopPuzzle {
                                 closeness: scores.reduce(0, +) / Double(scores.count))
     }
 
+    var stageCount: Int {
+        switch id {
+        case "keystone": return 3
+        case "port", "blackout", "eclipse": return 2
+        default: return 1
+        }
+    }
+
+    static let stars = [CGPoint(x: 0.5, y: 0.5), CGPoint(x: -0.5, y: 0.5), CGPoint(x: 0, y: -0.26)]
+    static let captureRadius = 0.17
+
+    func step(alpha a: TelemetryPacket, beta b: TelemetryPacket, uwb: UWBState,
+              deltaTime dt: TimeInterval, state: inout PuzzleSessionState) -> PuzzleEvaluation {
+        state.stageCount = stageCount
+        state.totalElapsed += max(0, dt)
+        func result(_ ok: Bool, _ score: Double) -> PuzzleEvaluation {
+            PuzzleEvaluation(isConditionMet: ok, closeness: score)
+        }
+        switch id {
+        case "port":
+            if state.stage == 0 {
+                if a.roll <= -0.52 && abs(a.roll) < 1.65 && abs(a.pitch) < 1.1 { state.stage = 1 }
+                return result(false, -a.roll / 0.52)
+            }
+            if (0.42...1.65).contains(a.roll) && abs(a.pitch) < 1.1 { state.flagA = true }
+            if state.flagA { state.phase = min(1, state.phase + dt / 0.52) }
+            return result(state.phase >= 1, state.flagA ? 1 : (a.roll + 0.52) / 0.94)
+        case "keystone":
+            var distance = Double.infinity
+            for (i, star) in Self.stars.enumerated() where state.counter & (1 << i) == 0 {
+                let gap = hypot(a.roll - Double(star.x), a.pitch - Double(star.y))
+                distance = min(distance, gap)
+                if gap <= Self.captureRadius {
+                    state.counter |= 1 << i
+                    state.stage = min(2, state.counter.nonzeroBitCount)
+                }
+            }
+            return result(state.counter == 7, state.counter == 7 ? 1 : 1 - distance / 0.75)
+        case "eclipse", "blackout":
+            if state.stage == 0 {
+                let initial = evaluate(alpha: a, beta: b, uwb: uwb)
+                state.stageElapsed = initial.isConditionMet ? state.stageElapsed + dt : 0
+                if state.stageElapsed >= 0.18 { state.stage = 1 }
+                return result(false, initial.closeness)
+            }
+            if id == "eclipse" {
+                return result(!a.isProximityCovered, a.isProximityCovered ? 0 : 1)
+            }
+            let bright = Double(a.screenBrightness)
+            return result(bright >= 0.4 && a.outputVolume <= 0.08,
+                          a.outputVolume <= 0.08 ? bright / 0.4 : 0)
+        default: return evaluate(alpha: a, beta: b, uwb: uwb)
+        }
+    }
+
     static let levels: [FieldPuzzle] = [
         .init("incline", .solo, "angle", "Raise the top edge about halfway to vertical.", 1.2,
               .init(.pitch, 0.65...0.90)),
-        .init("port", .solo, "rotate.left", "Bank sideways about 40°. Try the opposite side if the ring shrinks.", 1.4,
+        .init("port", .solo, "rotate.left", "Tip left to pull back the comet. Swing right to release it.", 0.15,
               .init(.roll, -0.85 ... -0.55), .init(.pitch, -0.2...0.2)),
-        .init("blackout", .solo, "moon.fill", "Lower both the light and media volume almost to zero.", 1.3,
+        .init("blackout", .solo, "moon.fill", "Dim the screen and silence media. Then bring back only the light.", 0.35,
               .init(.light, 0...0.12), .init(.sound, 0...0.08)),
         .init("sundial", .solo, "sun.max", "Lay the phone face up under a bright screen.", 1.5,
               .init(.face, -1.1 ... -0.96), .init(.light, 0.83...1)),
-        .init("eclipse", .solo, "circle.lefthalf.filled", "Stand the phone upright and cover the top sensor.", 1.2,
+        .init("eclipse", .solo, "circle.lefthalf.filled", "Stand the phone upright, cover the top sensor, then reveal the sun.", 0.25,
               .init(.pitch, 1.2...1.6), .init(.cover, 1...1)),
         .init("reserve", .solo, "battery.25", "Conserve power and leave a quarter of the light.", 1.6,
               .init(.power, 1...1), .init(.light, 0.18...0.32)),
         .init("anchor", .solo, "powerplug", "Connect power. Keep the display upright and very still.", 2,
               .init(.charge, 1...1), .init(.pitch, 1.15...1.6), .init(.quiet, 0...0.055)),
-        .init("keystone", .solo, "diamond", "Tilt forward about 30° and bank sideways about 30° at the same time.", 1.7,
+        .init("keystone", .solo, "diamond", "Tilt the phone to collect all three stars in any order.", 0.12,
               .init(.pitch, 0.4...0.65), .init(.roll, 0.4...0.65)),
         .init("north-star", .solo, "sparkle", "Find a stronger magnetic field while keeping the screen level and face up.", 1.5,
               .init(.field, 100...10000), .init(.face, -1.1 ... -0.93)),

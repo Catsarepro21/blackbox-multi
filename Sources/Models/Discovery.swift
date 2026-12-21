@@ -93,7 +93,18 @@ struct DiscoveryInput {
     }
 
     func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
-        if let field = puzzle as? FieldPuzzle { return field.targets.compactMap(fieldCue) }
+        if let field = puzzle as? FieldPuzzle {
+            switch field.id {
+            case "port": return [roll(stage == 0 ? -1.64 ... -0.52 : 0.42...1.65), pitch(-1.09...1.09)]
+            case "keystone":
+                let stars = FieldPuzzle.stars
+                let i = stars.indices.first { state.counter & (1 << $0) == 0 } ?? 0
+                return [roll(around(Double(stars[i].x), 0.11)), pitch(around(Double(stars[i].y), 0.11))]
+            case "blackout" where stage == 1: return [light(0.4...1), volume(0...0.08)]
+            case "eclipse" where stage == 1: return [cover(false, "arrow.up")]
+            default: return field.targets.compactMap(fieldCue)
+            }
+        }
         if let settings = puzzle as? SettingsPuzzle { return switches(settings) }
         if let solo = puzzle as? KineticSoloPuzzle { return kinetic(solo.mechanic) }
         if let duo = puzzle as? KineticCoopPuzzle { return together(duo.mechanic) }

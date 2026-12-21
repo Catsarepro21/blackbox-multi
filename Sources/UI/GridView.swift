@@ -89,12 +89,6 @@ struct GridView: View {
     @State private var cameraWorld: CGPoint = .zero
     @State private var zoom: CGFloat = 0.72
     @State private var velocity: CGSize = .zero
-    @State private var isDragging = false
-    @State private var dragStartCamera: CGPoint = .zero
-    @State private var dragLastLocation: CGPoint? = nil
-    @State private var dragLastTime: Date? = nil
-    @State private var pinchStartZoom: CGFloat? = nil
-    @State private var pinchStartCamera: CGPoint? = nil
     @State private var notice: String?
     @State private var pressedStarID: String? = nil
     @State private var inertiaTask: Task<Void, Never>? = nil
@@ -202,6 +196,39 @@ struct GridView: View {
                         .allowsHitTesting(false)
                 }
 
+                SkyTouch(start: {
+                    stopInertia()
+                    velocity = .zero
+                }, move: { from, to, factor in
+                    let next = max(minZoom, min(maxZoom, zoom * factor))
+                    let center = SkyGeometry.camera(cameraWorld, viewport: viewport, from: from, to: to,
+                                                    oldZoom: zoom, newZoom: next)
+                    cameraWorld = hardClamp(center, bounds: graph.worldBounds)
+                    zoom = next
+                }, finish: { speed in
+                    let scale = max(1, hypot(speed.x, speed.y) / 1350) * zoom
+                    velocity = CGSize(width: -speed.x / scale, height: -speed.y / scale)
+                    startInertiaAndElasticSettle(bounds: graph.worldBounds)
+                }, tap: { point, count in
+                    let positions = graph.nodes.map { node in
+                        let pt = worldToScreen(node.position, viewport: viewport, zoom: zoom)
+                        return repelledPosition(for: node, screenPt: pt, viewport: viewport, graph: graph, zoom: zoom)
+                    }
+                    if let i = SkyGeometry.nearest(point, stars: positions), let level = levelByID[graph.nodes[i].id] {
+                        handleStarTap(level: level, node: graph.nodes[i], screenPoint: positions[i], viewport: viewport)
+                    } else if count == 2 {
+                        let next: CGFloat = zoom > 1.1 ? 0.72 : 1.45
+                        let center = SkyGeometry.camera(cameraWorld, viewport: viewport, from: point, to: point,
+                                                        oldZoom: zoom, newZoom: next)
+                        withAnimation(reduced ? nil : .easeOut(duration: 0.2)) {
+                            cameraWorld = hardClamp(center, bounds: graph.worldBounds)
+                            zoom = next
+                        }
+                        persistCamera()
+                    }
+                })
+                .accessibilityHidden(true)
+
                 // Minimalist floating bottom control capsule
                 VStack {
                     Spacer()
@@ -210,13 +237,11 @@ struct GridView: View {
                 }
             }
             .contentShape(Rectangle())
-            .gesture(panGesture(bounds: graph.worldBounds, viewport: viewport))
-            .simultaneousGesture(pinchGesture(bounds: graph.worldBounds, viewport: viewport))
-            .onTapGesture(count: 2) {
-                toggleOverviewZoom(bounds: graph.worldBounds)
-            }
             .onAppear {
                 restoreOrCenterCamera(graph: graph)
+            }
+            .onChange(of: engine.activePuzzleID) { _, id in
+                if id != nil { stopInertia() }
             }
             .onChange(of: duo) { _, _ in
                 stopInertia()
@@ -535,86 +560,6 @@ struct GridView: View {
 
     // MARK: - Gestures (Inertial Pan, Gesture-Centered Pinch, Soft Elastic Bounds)
 
-    private func panGesture(bounds: CGRect, viewport: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                stopInertia()
-                if !isDragging {
-                    isDragging = true
-                    dragStartCamera = cameraWorld
-                    dragLastLocation = value.location
-                    dragLastTime = value.time
-                }
-                let rawX = dragStartCamera.x - value.translation.width / max(0.25, zoom)
-                let rawY = dragStartCamera.y - value.translation.height / max(0.25, zoom)
-                cameraWorld = applyElasticBounds(CGPoint(x: rawX, y: rawY), bounds: bounds)
-
-                if let prevLoc = dragLastLocation, let prevTime = dragLastTime {
-                    let dt = max(0.008, value.time.timeIntervalSince(prevTime))
-                    let vx = (value.location.x - prevLoc.x) / dt / max(0.25, zoom)
-                    let vy = (value.location.y - prevLoc.y) / dt / max(0.25, zoom)
-                    velocity = CGSize(width: -vx * 0.6 + velocity.width * 0.4,
-                                      height: -vy * 0.6 + velocity.height * 0.4)
-                }
-                dragLastLocation = value.location
-                dragLastTime = value.time
-            }
-            .onEnded { _ in
-                isDragging = false
-                dragLastLocation = nil
-                dragLastTime = nil
-                startInertiaAndElasticSettle(bounds: bounds)
-            }
-    }
-
-    private func pinchGesture(bounds: CGRect, viewport: CGSize) -> some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                stopInertia()
-                if pinchStartZoom == nil {
-                    pinchStartZoom = zoom
-                    pinchStartCamera = cameraWorld
-                }
-                guard let startZoom = pinchStartZoom, let startCam = pinchStartCamera else { return }
-                let proposedZoom = startZoom * value.magnification
-                let clampedZoom = max(minZoom * 0.85, min(maxZoom * 1.12, proposedZoom))
-
-                // Keep the world point under the pinch anchor stationary while zooming
-                let anchorOffsetX = (value.startAnchor.x - 0.5) * viewport.width
-                let anchorOffsetY = (value.startAnchor.y - 0.5) * viewport.height
-                let worldAnchorX = startCam.x + anchorOffsetX / startZoom
-                let worldAnchorY = startCam.y + anchorOffsetY / startZoom
-
-                zoom = clampedZoom
-                let nextCam = CGPoint(
-                    x: worldAnchorX - anchorOffsetX / clampedZoom,
-                    y: worldAnchorY - anchorOffsetY / clampedZoom
-                )
-                cameraWorld = applyElasticBounds(nextCam, bounds: bounds)
-            }
-            .onEnded { _ in
-                pinchStartZoom = nil
-                pinchStartCamera = nil
-                let targetZoom = max(minZoom, min(maxZoom, zoom))
-                let clampedCam = hardClamp(cameraWorld, bounds: bounds)
-                withAnimation(reduced ? nil : .spring(response: 0.42, dampingFraction: 0.86)) {
-                    zoom = targetZoom
-                    cameraWorld = clampedCam
-                }
-                persistCamera()
-            }
-    }
-
-    private func applyElasticBounds(_ point: CGPoint, bounds: CGRect) -> CGPoint {
-        func elastic(_ v: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
-            if v < low { return low - (low - v) * 0.28 }
-            if v > high { return high + (v - high) * 0.28 }
-            return v
-        }
-        return CGPoint(x: elastic(point.x, bounds.minX, bounds.maxX),
-                       y: elastic(point.y, bounds.minY, bounds.maxY))
-    }
-
     private func hardClamp(_ point: CGPoint, bounds: CGRect) -> CGPoint {
         CGPoint(x: max(bounds.minX, min(bounds.maxX, point.x)),
                 y: max(bounds.minY, min(bounds.maxY, point.y)))
@@ -639,7 +584,7 @@ struct GridView: View {
             let friction: CGFloat = 0.92
             while !Task.isCancelled && hypot(vx, vy) > 18 {
                 let next = CGPoint(x: cameraWorld.x + vx * dt, y: cameraWorld.y + vy * dt)
-                cameraWorld = applyElasticBounds(next, bounds: bounds)
+                cameraWorld = hardClamp(next, bounds: bounds)
                 vx *= friction
                 vy *= friction
                 if next.x < bounds.minX || next.x > bounds.maxX { vx *= 0.65 }
@@ -695,24 +640,9 @@ struct GridView: View {
         )
         persistCamera(overrideTarget: node.position)
 
-        if reduced {
-            transition?.beginEntering(puzzleID: level.id, anchorUnit: anchorUnit, accent: node.accent)
-            engine.chooseStar(level.id)
-            return
-        }
-
-        // Tactile star pulse + camera focus glide into the puzzle world
-        pressedStarID = level.id
+        guard engine.activePuzzleID == nil else { return }
         transition?.beginEntering(puzzleID: level.id, anchorUnit: anchorUnit, accent: node.accent)
-        withAnimation(.spring(response: 0.44, dampingFraction: 0.84)) {
-            cameraWorld = node.position
-            zoom = max(zoom, 1.25)
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(210))
-            engine.chooseStar(level.id)
-            pressedStarID = nil
-        }
+        engine.chooseStar(level.id)
     }
 
     private func restoreOrCenterCamera(graph: ConstellationLayout.MapGraph) {

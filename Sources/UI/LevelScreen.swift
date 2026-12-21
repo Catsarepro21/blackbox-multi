@@ -99,6 +99,16 @@ struct LevelScreen: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+                .contentShape(Rectangle())
+                .simultaneousGesture(MagnifyGesture().onEnded { value in
+                    if value.magnification < 0.72 { leave() }
+                })
+                .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { value in
+                    let d = value.translation
+                    if (value.startLocation.x < 36 && d.width > 65 && d.width > abs(d.height))
+                        || (d.height > 105 && d.height > abs(d.width) * 1.6) { leave() }
+                })
+
                 // Minimal integrated bottom chrome (stages, mic consent, or subtle harmonic cues)
                 VStack(spacing: 8) {
                     if puzzle.stageCount > 1 && !showCompletion {
@@ -115,7 +125,7 @@ struct LevelScreen: View {
                         .accessibilityLabel("Stage \(min(puzzle.stageCount, engine.sessionState.stage + 1)) of \(puzzle.stageCount)")
                     }
 
-                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil {
+                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil && (tier > 0 || seconds >= 8) {
                         DiscoveryStrip(cues: engine.cues(for: puzzle), tint: tint, tier: tier, reduced: reduced)
                     }
 
@@ -152,6 +162,8 @@ struct LevelScreen: View {
             }
         }
         .foregroundStyle(OrbitPalette.starlight)
+        .onTwoFingerLongPress(minimumPressDuration: 0.65) { leave() }
+        .accessibilityAction(.escape) { leave() }
         .task(id: counting) {
             guard counting else { return }
             while seconds < 120 && !Task.isCancelled {
@@ -166,6 +178,11 @@ struct LevelScreen: View {
         } message: {
             Text((puzzle as? SettingsPuzzle)?.hint ?? puzzle.clue)
         }
+    }
+
+    private func leave() {
+        guard !showHint, engine.activePuzzleID == puzzle.id else { return }
+        engine.exitPuzzle()
     }
 
     private var bottomProgressSpine: some View {
