@@ -90,7 +90,7 @@ struct GridView: View {
     @State private var zoom: CGFloat = 0.72
     @State private var velocity: CGSize = .zero
     @State private var notice: String?
-    @State private var pressedStarID: String? = nil
+    @State private var pendingReveal: Int?
     @State private var inertiaTask: Task<Void, Never>? = nil
     @State private var didRestoreCamera = false
     @State private var ambientPhase: Double = 0
@@ -120,7 +120,25 @@ struct GridView: View {
         return Double(count) / Double(total)
     }
 
+    private var journey: OrbitProgress {
+        let items = levels
+        let offline = duo && !linked && !engine.isSimulatorOverrideEnabled
+        let missing = offline ? Set<String>() : Set(items.filter { !engine.canPlay($0) }.map(\.id))
+        return OrbitProgress(ids: items.map(\.id), solvedIDs: engine.solvedIDs, unavailable: missing)
+    }
+
+    private func focus(_ index: Int, in graph: ConstellationLayout.MapGraph) {
+        guard graph.nodes.indices.contains(index) else { return }
+        stopInertia()
+        withAnimation(reduced ? nil : .easeInOut(duration: 0.55)) {
+            cameraWorld = graph.nodes[index].position
+            zoom = 0.93
+        }
+        persistCamera()
+    }
+
     var body: some View {
+        let path = journey
         let items = levels
         let graph = ConstellationLayout.buildGraph(for: items.map(\.id), duo: duo)
         let levelByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
@@ -153,7 +171,7 @@ struct GridView: View {
                             levelByID: levelByID,
                             time: t,
                             zoom: effectiveZoom,
-                            isCoopDimmed: isCoopDimmed
+                            path: path, isCoopDimmed: isCoopDimmed
                         )
                     }
                     .allowsHitTesting(false)
@@ -172,7 +190,7 @@ struct GridView: View {
                             solvedIDs: engine.solvedIDs,
                             canPlay: engine.canPlay(level),
                             isCoopLocked: isCoopDimmed,
-                            zoom: effectiveZoom
+                            progress: path
                         )
                         let hitSize = max(44, (node.isMajor ? 56 : 48) * min(1.25, max(0.78, effectiveZoom)))
 
@@ -229,6 +247,13 @@ struct GridView: View {
                 })
                 .accessibilityHidden(true)
 
+                VStack {
+                    OrbitTrail(progress: path, duo: duo) {
+                        focus(path.next ?? 0, in: graph)
+                    }
+                    Spacer()
+                }
+
                 // Minimalist floating bottom control capsule
                 VStack {
                     Spacer()
@@ -240,11 +265,19 @@ struct GridView: View {
             .onAppear {
                 restoreOrCenterCamera(graph: graph)
             }
+            .onChange(of: path.open) { old, new in
+                if new > old && engine.isSolved { pendingReveal = (new - 1) * 3 }
+            }
             .onChange(of: engine.activePuzzleID) { _, id in
                 if id != nil { stopInertia() }
+                else if let reveal = pendingReveal {
+                    pendingReveal = nil
+                    focus(reveal, in: graph)
+                }
             }
             .onChange(of: duo) { _, _ in
                 stopInertia()
+                pendingReveal = nil
                 didRestoreCamera = false
                 restoreOrCenterCamera(graph: ConstellationLayout.buildGraph(for: Orbit.levels(duo).map(\.id), duo: duo))
             }
@@ -288,7 +321,7 @@ struct GridView: View {
         zoom: CGFloat
     ) -> CGPoint {
         guard !reduced,
-              let selectedID = transition?.selectedStarID ?? pressedStarID,
+              let selectedID = transition?.selectedStarID,
               selectedID != node.id,
               let selectedNode = graph.nodes.first(where: { $0.id == selectedID }) else {
             return screenPt
@@ -311,7 +344,7 @@ struct GridView: View {
         levelByID: [String: any CoopPuzzle],
         time: TimeInterval,
         zoom: CGFloat,
-        isCoopDimmed: Bool
+        path: OrbitProgress, isCoopDimmed: Bool
     ) {
         let visible = visibleWorldRect(viewport: size, zoom: zoom, margin: 160)
         let originScreen = worldToScreen(.zero, viewport: size, zoom: zoom)
@@ -334,7 +367,11 @@ struct GridView: View {
             let sc = worldToScreen(center, viewport: size, zoom: zoom)
             let accent = OrbitPalette.ordered[(c + (duo ? 2 : 0)) % OrbitPalette.ordered.count]
             let r = 175 * zoom
-            let dimFactor = isCoopDimmed ? 0.45 : 1.0
+            let dimFactor = c >= path.open ? 0.08 : (isCoopDimmed ? 0.45 : 1.0)
+            if path.crowns.contains(c) {
+                OrbitDraw.astrolabeRing(&context, center: sc, radius: 132 * zoom,
+                                        color: OrbitPalette.solarAmber.opacity(0.48), ticks: 12, tickLength: 4)
+            }
             OrbitDraw.radialBloom(&context, center: sc, radius: r, color: accent, intensity: 0.075 * dimFactor)
         }
 
@@ -356,7 +393,8 @@ struct GridView: View {
             line.move(to: pa)
             line.addLine(to: pb)
 
-            let alphaScale = isCoopDimmed ? 0.35 : 1.0
+            let veiled = max(a.clusterIndex, b.clusterIndex) >= path.open
+            let alphaScale = veiled ? 0.14 : (isCoopDimmed ? 0.35 : 1.0)
             if filament.isBridge {
                 let opacity = (bothSolved ? 0.34 : 0.14) * alphaScale
                 context.stroke(line, with: .color(OrbitPalette.starlight.opacity(opacity)),
@@ -393,9 +431,9 @@ struct GridView: View {
                 solvedIDs: engine.solvedIDs,
                 canPlay: engine.canPlay(level),
                 isCoopLocked: isCoopDimmed,
-                zoom: zoom
+                progress: path
             )
-            let isSelected = (transition?.selectedStarID == node.id) || (pressedStarID == node.id)
+            let isSelected = transition?.selectedStarID == node.id
             let isPartnerHovered = (engine.partnerHoveredPuzzleID == node.id)
             let isRecentlySolved = (transition?.recentlySolvedPuzzleID == node.id)
 
@@ -501,7 +539,7 @@ struct GridView: View {
             OrbitGlyph.draw(for: node.id, in: &context, center: center, radius: baseRadius * 0.52, color: accent.opacity(0.34))
 
         case .undiscovered:
-            // Veiled distant starlight point that blooms as player progresses or zooms in
+            // Distant starlight opens as the player solves puzzles
             let r = baseRadius * 0.52
             OrbitDraw.radialBloom(&context, center: center, radius: r * 2.6, color: accent, intensity: 0.14 + breathe * 0.05)
             let ringRect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
@@ -629,6 +667,12 @@ struct GridView: View {
             if engine.connectionState == .idle { engine.exploreTogether() }
             return
         }
+        let path = journey
+        if !path.allows(level.id, cluster: node.clusterIndex) {
+            engine.triggerLockedFeedback()
+            if let next = path.next { focus(next, in: ConstellationLayout.buildGraph(for: levels.map(\.id), duo: duo)) }
+            return
+        }
         if !engine.canPlay(level) {
             notice = level.requiredCapabilities.requiresUWB ? "Both phones need Ultra Wideband." : "Required sensor unavailable."
             return
@@ -690,7 +734,7 @@ struct GridView: View {
         case .solved: return "Solved"
         case .available: return "Unsolved"
         case .unavailable: return "Unavailable"
-        case .undiscovered: return "Distant star"
+        case .undiscovered: return "Locked. Activate to find an open puzzle"
         }
     }
 

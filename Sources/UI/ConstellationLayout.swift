@@ -226,20 +226,11 @@ enum ConstellationLayout {
         solvedIDs: Set<String>,
         canPlay: Bool,
         isCoopLocked: Bool,
-        zoom: CGFloat
+        progress: OrbitProgress
     ) -> NodeState {
-        if solvedIDs.contains(puzzle.id) {
-            return .solved
-        }
-        if isCoopLocked || !canPlay {
-            return .unavailable
-        }
-        // Inner 4 clusters are always clearly revealed; distant outer clusters start as veiled starlight
-        // until the player solves >= 1 puzzle, explores nearby, or zooms in.
-        let discoveryHorizon = 4 + solvedIDs.count * 2
-        if clusterIndex >= discoveryHorizon && zoom < 1.12 {
-            return .undiscovered
-        }
+        if solvedIDs.contains(puzzle.id) { return .solved }
+        if !progress.allows(puzzle.id, cluster: clusterIndex) { return .undiscovered }
+        if isCoopLocked || !canPlay { return .unavailable }
         return .available
     }
 }
