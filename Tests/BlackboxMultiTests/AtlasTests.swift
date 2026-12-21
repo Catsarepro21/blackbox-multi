@@ -11,7 +11,7 @@ final class AtlasTests: XCTestCase {
             "blackout": (Sample(screenBrightness: 0.05, outputVolume: 0), idle),
             "sundial": (Sample(screenBrightness: 0.9), idle),
             "eclipse": (Sample(pitch: 1.4, isProximityCovered: true), idle),
-            "reserve": (Sample(isLowPowerMode: true, screenBrightness: 0.25), idle),
+            "reserve": (Sample(batteryLevel: 0.25, isLowPowerMode: true, screenBrightness: 0.25), idle),
             "anchor": (Sample(pitch: 1.3, isCharging: true), idle),
             "keystone": (Sample(pitch: 0.5, roll: 0.5), idle),
             "north-star": (Sample(magneticFieldMicroTesla: 140), idle),

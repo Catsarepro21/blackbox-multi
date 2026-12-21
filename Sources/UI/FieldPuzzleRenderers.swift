@@ -186,6 +186,22 @@ struct FieldPuzzleRendererView: View {
             ctx.stroke(shadow, with: .color(OrbitPalette.starlight.opacity(0.32)), style: StrokeStyle(lineWidth: 3.0, lineCap: .round))
         }
 
+        // A luminous minute hand paints the arc from its starting orientation.
+        let dial = engine.sessionState
+        let sweep = (dial.markerB < 0 ? 1.0 : -1.0) * dial.phase * .pi / 2
+        let theta = -Double.pi / 2 + sweep
+        let tip = CGPoint(x: c.x + CGFloat(cos(theta))*r, y: c.y + CGFloat(sin(theta))*r)
+        var track = Path()
+        track.addArc(center: c, radius: r, startAngle: .degrees(-90),
+                     endAngle: .radians(theta), clockwise: sweep < 0)
+        ctx.stroke(track, with: .color(accent), style: StrokeStyle(lineWidth: 4, lineCap: .round))
+        for side in [CGFloat(-1), CGFloat(1)] {
+            let x = c.x + side*r
+            ctx.stroke(Path(ellipseIn: CGRect(x: x-9, y: c.y-9, width: 18, height: 18)),
+                       with: .color(accent.opacity(0.8)), lineWidth: 2)
+        }
+        OrbitDraw.celestialBody(&ctx, center: tip, radius: 8, color: dial.flagA ? accent : .gray)
+
         // Miniature artificial sun expanding with brightness
         let sunR = CGFloat(14 + light * Double(r) * 0.34)
         OrbitDraw.celestialBody(&ctx, center: c, radius: sunR, color: OrbitPalette.solarAmber, coreFraction: 0.55, bloomScale: 3.1, bloomIntensity: 0.16 + light * 0.32)
@@ -219,7 +235,7 @@ struct FieldPuzzleRendererView: View {
         }
     }
 
-    // 6. Reserve: Geometric power-cell prism conserving a quarter-lumen ember
+    // 6. Reserve: Geometric power-cell prism conserving a battery-matched ember
     private func drawReserve(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, p: Double) {
         let light = OrbitDraw.clamp01(Double(a.screenBrightness))
         let lowPower = a.isLowPowerMode
@@ -230,19 +246,19 @@ struct FieldPuzzleRendererView: View {
         ctx.fill(hex, with: .color(OrbitPalette.obsidian))
         OrbitDraw.luminousStroke(&ctx, path: hex, color: cellColor.opacity(lowPower ? 0.95 : 0.48), lineWidth: 1.8, glowOpacity: lowPower ? 0.24 : 0.10)
 
-        // Quarter-light target band (0.18...0.32)
-        let innerTargetR = r * 0.28
-        OrbitDraw.astrolabeRing(&ctx, center: c, radius: innerTargetR, color: cellColor.opacity(0.55), ticks: 8, tickLength: 3)
-
         // Live brightness ember
         let emberR = r * CGFloat(0.10 + light * 0.65)
         OrbitDraw.celestialBody(&ctx, center: c, radius: emberR, color: cellColor.opacity(0.85), coreFraction: 0.4, bloomScale: 2.2, bloomIntensity: 0.22)
+        let target = r * CGFloat(0.10 + 0.65 * Double(a.batteryLevel))
+        let rim = Path(ellipseIn: CGRect(x: c.x-target, y: c.y-target, width: 2*target, height: 2*target))
+        ctx.stroke(rim, with: .color(.white.opacity(0.83)), style: StrokeStyle(lineWidth: 2, dash: [3, 4]))
     }
 
     // 7. Anchor: Vertical charging conduit feeding a motionless stabilized plumb-bob
     private func drawAnchor(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, p: Double, t: TimeInterval) {
         let charging = a.isCharging
-        let upright = OrbitDraw.clamp01((a.pitch - 0.3) / 1.0)
+        let state = engine.sessionState
+        let upright = state.stage == 2 ? OrbitDraw.clamp01(-a.gravityZ) : (state.stage == 1 ? 1 : state.stageElapsed / 0.6)
         let tremor = OrbitDraw.clamp01(a.userAccelerationMagnitude / 0.25)
 
         // Vertical energy conduit spine
@@ -252,7 +268,7 @@ struct FieldPuzzleRendererView: View {
         OrbitDraw.luminousStroke(&ctx, path: spine, color: charging ? accent : OrbitPalette.starlight.opacity(0.24), lineWidth: charging ? 2.0 : 1.0, glowOpacity: charging ? 0.26 : 0.0)
 
         // Animated charging energy pulses traveling upward along conduit
-        if charging {
+        if charging && state.stage == 0 {
             for i in 0..<3 {
                 let frac = (t * 0.75 + Double(i) / 3.0).truncatingRemainder(dividingBy: 1.0)
                 let y = c.y + r * 1.0 - CGFloat(frac) * r * 2.0
@@ -267,6 +283,14 @@ struct FieldPuzzleRendererView: View {
         let diamond = OrbitDraw.polygonPath(center: bob, radius: 18, sides: 4)
         ctx.fill(diamond, with: .color(accent.opacity(0.25 + p * 0.55)))
         OrbitDraw.luminousStroke(&ctx, path: diamond, color: accent, lineWidth: 1.8, glowOpacity: 0.22)
+
+        if state.stage == 1 {
+            let gap = CGRect(x: c.x-8, y: c.y+r*0.47, width: 16, height: 20)
+            ctx.fill(Path(gap), with: .color(.black))
+            for end in [gap.minY, gap.maxY] {
+                OrbitDraw.celestialBody(&ctx, center: CGPoint(x: c.x, y: end), radius: 4, color: .white)
+            }
+        }
 
         // Target socket frame
         let socket = OrbitDraw.polygonPath(center: c, radius: 24, sides: 4)
@@ -331,15 +355,16 @@ struct FieldPuzzleRendererView: View {
 
     // MARK: - 9 Co-Op Field Puzzles
 
-    // 10. Twins: Dual luminous suns harmonizing to matching 75% radiance
+    // 10. Twins: Dual luminous suns harmonizing to a second brightness match
     private func drawTwins(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, b: TelemetryPacket, role: PlayerRole, p: Double) {
         let la = OrbitDraw.clamp01(Double(a.screenBrightness))
         let lb = OrbitDraw.clamp01(Double(b.screenBrightness))
         let leftC = CGPoint(x: c.x - r * 0.52, y: c.y)
         let rightC = CGPoint(x: c.x + r * 0.52, y: c.y)
 
-        // Target 75% reference rings
-        let targetR = r * 0.44
+        let memory = engine.sessionState
+        let goal = memory.stage == 0 ? (la+lb)/2 : (memory.markerA > 0.5 ? memory.markerA-0.32 : memory.markerA+0.32)
+        let targetR = r * CGFloat(0.14 + 0.38 * goal)
         for pt in [leftC, rightC] {
             OrbitDraw.astrolabeRing(&ctx, center: pt, radius: targetR, color: OrbitPalette.starlight.opacity(0.24), ticks: 12, tickLength: 3)
         }
@@ -391,7 +416,11 @@ struct FieldPuzzleRendererView: View {
             (a.roll, -1, role == .alpha ? accent : OrbitPalette.starlight.opacity(0.75)),
             (-b.roll, 1, role == .beta ? accent : OrbitPalette.starlight.opacity(0.75))
         ]
+        let goal: CGFloat = engine.sessionState.stage == 1 ? -0.6 : 0.6
         for (angle, side, col) in wings {
+            let landing = CGPoint(x: c.x + side*cos(goal)*r*0.95, y: c.y - sin(goal)*r*0.95)
+            ctx.stroke(Path(ellipseIn: CGRect(x: landing.x-12, y: landing.y-12, width: 24, height: 24)),
+                       with: .color(col.opacity(0.65)), lineWidth: 1.5)
             let tip = CGPoint(x: c.x + side * CGFloat(cos(angle)) * r * 0.95, y: c.y - CGFloat(sin(angle)) * r * 0.95)
             var w = Path()
             w.move(to: c)
@@ -408,9 +437,13 @@ struct FieldPuzzleRendererView: View {
             (r * 0.56, b.pitch, role == .beta ? accent : OrbitPalette.starlight.opacity(0.75))
         ]
         for (xOffset, pitch, col) in monoliths {
+            let closed = xOffset < 0 ? a.gravityZ : b.gravityZ
+            let folding = engine.sessionState.stage > 0
+            let fraction = min(1, max(0, (closed + 0.7) / 1.45))
             var layer = ctx
             layer.translateBy(x: c.x + xOffset, y: c.y)
-            layer.rotate(by: .radians(max(-1.2, min(1.2, pitch)) - 0.78))
+            let angle = folding ? (xOffset < 0 ? 1 : -1) * fraction * .pi / 2 : max(-1.2, min(1.2, pitch)) - 0.78
+            layer.rotate(by: .radians(angle))
             let rect = CGRect(x: -7, y: -r * 0.65, width: 14, height: r * 1.30)
             layer.fill(Path(roundedRect: rect, cornerRadius: 7), with: .color(col.opacity(0.24)))
             OrbitDraw.luminousStroke(&layer, path: Path(roundedRect: rect, cornerRadius: 7), color: col, lineWidth: 1.6, glowOpacity: 0.22)
@@ -424,7 +457,7 @@ struct FieldPuzzleRendererView: View {
         let len = r * 1.25
 
         // Alpha baseline beam
-        let aAngle = max(-0.5, min(0.5, a.pitch))
+        let aAngle = max(0.0, min(1.6, a.pitch))
         let aTip = CGPoint(x: corner.x + CGFloat(cos(aAngle)) * len, y: corner.y - CGFloat(sin(aAngle)) * len)
         var aPath = Path()
         aPath.move(to: corner)
@@ -438,6 +471,11 @@ struct FieldPuzzleRendererView: View {
         bPath.move(to: corner)
         bPath.addLine(to: bTip)
         OrbitDraw.luminousStroke(&ctx, path: bPath, color: role == .beta ? accent : OrbitPalette.starlight.opacity(0.78), lineWidth: 2.4, glowOpacity: 0.22)
+
+        let myTurn = (engine.sessionState.stage == 0) == (role == .beta)
+        let end = CGPoint(x: corner.x + (myTurn ? 0 : len), y: corner.y - (myTurn ? len : 0))
+        ctx.stroke(Path(ellipseIn: CGRect(x: end.x-11, y: end.y-11, width: 22, height: 22)),
+                   with: .color(accent), lineWidth: 2)
 
         // Precision 90° right-angle registration square
         let sq: CGFloat = 22

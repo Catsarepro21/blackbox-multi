@@ -95,6 +95,21 @@ struct DiscoveryInput {
     func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
         if let field = puzzle as? FieldPuzzle {
             switch field.id {
+            case "sundial":
+                return [light(0.55...1), face(true), Cue("gyroscope", "arrow.clockwise", state.phase, 1...1)]
+            case "reserve": return [power(true), light(FieldPuzzle.reserveBand(a.batteryLevel))]
+            case "anchor":
+                if stage == 0 { return [charging()] }
+                if stage == 1 { return [Cue("powerplug", "arrow.down", a.isCharging ? 1 : 0, 0...0)] }
+                return [face(true), motion(0...0.075)]
+            case "mirror": return [roll((stage == 1) == first ? -0.85 ... -0.35 : 0.35...0.85)]
+            case "bookends": return stage == 0 ? [pitch(0.59...0.97)] : [face(false)]
+            case "right-angle": return (stage == 0) == first ? [face(true)] : [pitch(1.29...1.6)]
+            case "twins":
+                let match = around(Double(other.screenBrightness), 0.065)
+                if stage == 0 { return [light(match)] }
+                let destination = state.markerA > 0.5 ? 0...(state.markerA - 0.32) : (state.markerA + 0.32)...1
+                return [light(destination), light(match)]
             case "port": return [roll(stage == 0 ? -1.64 ... -0.52 : 0.42...1.65), pitch(-1.09...1.09)]
             case "keystone":
                 let stars = FieldPuzzle.stars

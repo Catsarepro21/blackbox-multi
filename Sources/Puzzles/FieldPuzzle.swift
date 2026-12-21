@@ -84,6 +84,11 @@ struct FieldPuzzle: CoopPuzzle {
     }
 
     func evaluate(alpha: TelemetryPacket, beta: TelemetryPacket, uwb: UWBState) -> PuzzleEvaluation {
+        if id == "reserve" {
+            let gap = abs(Double(alpha.screenBrightness) - Double(alpha.batteryLevel))
+            return PuzzleEvaluation(isConditionMet: alpha.isLowPowerMode && Self.reserveBand(alpha.batteryLevel).contains(Double(alpha.screenBrightness)),
+                                    closeness: alpha.isLowPowerMode ? min(1, 1.075 - gap) : 0)
+        }
         let scores = targets.map { $0.score(alpha, beta) }
         return PuzzleEvaluation(isConditionMet: scores.allSatisfy { $0 == 1 },
                                 closeness: scores.reduce(0, +) / Double(scores.count))
@@ -91,8 +96,8 @@ struct FieldPuzzle: CoopPuzzle {
 
     var stageCount: Int {
         switch id {
-        case "keystone": return 3
-        case "port", "blackout", "eclipse": return 2
+        case "keystone", "mirror", "anchor": return 3
+        case "port", "blackout", "eclipse", "twins", "bookends", "right-angle": return 2
         default: return 1
         }
     }
@@ -104,6 +109,7 @@ struct FieldPuzzle: CoopPuzzle {
               deltaTime dt: TimeInterval, state: inout PuzzleSessionState) -> PuzzleEvaluation {
         state.stageCount = stageCount
         state.totalElapsed += max(0, dt)
+        if let value = sequence(a, b, dt, &state) { return value }
         func result(_ ok: Bool, _ score: Double) -> PuzzleEvaluation {
             PuzzleEvaluation(isConditionMet: ok, closeness: score)
         }
@@ -151,27 +157,27 @@ struct FieldPuzzle: CoopPuzzle {
               .init(.roll, -0.85 ... -0.55), .init(.pitch, -0.2...0.2)),
         .init("blackout", .solo, "moon.fill", "Dim the screen and silence media. Then bring back only the light.", 0.35,
               .init(.light, 0...0.12), .init(.sound, 0...0.08)),
-        .init("sundial", .solo, "sun.max", "Lay the phone face up under a bright screen.", 1.5,
+        .init("sundial", .solo, "sun.max", "Brighten the display, hold it face up and turn it a quarter turn like a dial.", 0.18,
               .init(.face, -1.1 ... -0.96), .init(.light, 0.83...1)),
         .init("eclipse", .solo, "circle.lefthalf.filled", "Stand the phone upright, cover the top sensor, then reveal the sun.", 0.25,
               .init(.pitch, 1.2...1.6), .init(.cover, 1...1)),
-        .init("reserve", .solo, "battery.25", "Conserve power and leave a quarter of the light.", 1.6,
+        .init("reserve", .solo, "battery.25", "In Low Power Mode, match the brightness slider to your remaining battery percentage.", 0.45,
               .init(.power, 1...1), .init(.light, 0.18...0.32)),
-        .init("anchor", .solo, "powerplug", "Connect power. Keep the display upright and very still.", 2,
+        .init("anchor", .solo, "powerplug", "Let the diamond fill on power. Disconnect, then rest the phone face up.", 0.55,
               .init(.charge, 1...1), .init(.pitch, 1.15...1.6), .init(.quiet, 0...0.055)),
         .init("keystone", .solo, "diamond", "Tilt the phone to collect all three stars in any order.", 0.12,
               .init(.pitch, 0.4...0.65), .init(.roll, 0.4...0.65)),
         .init("north-star", .solo, "sparkle", "Find a stronger magnetic field while keeping the screen level and face up.", 1.5,
               .init(.field, 100...10000), .init(.face, -1.1 ... -0.93)),
-        .init("twins", .coop, "equal.circle", "Match both screens near three quarters brightness.", 1.5,
+        .init("twins", .coop, "equal.circle", "Match the two displays. Move both toward the other end of the brightness scale and match again.", 0.45,
               .init(.light, 0.68...0.82), .init(.difference, 0...0.05)),
         .init("see-saw", .coop, "scale.3d", "A goes brighter than two thirds. Together the displays add to one full screen.", 1.6,
               .init(.light, 0.68...1), .init(.balance, 0.94...1.06)),
-        .init("mirror", .coop, "arrow.left.and.right", "Bank A about 40° and reflect its angle on B.", 1.4,
+        .init("mirror", .coop, "arrow.left.and.right", "Make the two wings rise, dip, then rise together. Tilt in opposite directions.", 0.2,
               .init(.roll, 0.55...0.85), .init(.mirror, 0...0.12)),
-        .init("bookends", .coop, "book", "Raise both top edges to the same halfway angle.", 2,
+        .init("bookends", .coop, "book", "Raise both phones halfway upright like book covers. Close both face down.", 0.36,
               .init(.pitch, 0.65...0.9), .init(.parallel, 0...0.09)),
-        .init("right-angle", .coop, "square.split.diagonal", "Keep A flat and face up. Raise B until the phones form a right angle.", 1.6,
+        .init("right-angle", .coop, "square.split.diagonal", "Make an L with one phone flat and the other upright. Trade places.", 0.36,
               .init(.face, -1.1 ... -0.98), .init(.parallel, 1.38...1.75)),
         .init("night-watch", .coop, "moon.stars", "A covers its top sensor. B saves power and lowers the light.", 1.5,
               .init(.cover, 1...1), .init(.power, 1...1, true), .init(.light, 0...0.2, true)),

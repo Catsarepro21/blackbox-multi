@@ -411,6 +411,7 @@ final class PuzzleEngine {
 
         guard isSimulatorOverrideEnabled || connectionState == .connected else { return }
         if waitingForPeer && !isSolved {
+            if activePuzzle is FieldPuzzle { sessionState.stageElapsed = 0 }
             holdTimer.reset()
             progress = 0
             closeness = 0
