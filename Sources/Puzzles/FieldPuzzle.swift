@@ -73,6 +73,15 @@ struct FieldPuzzle: CoopPuzzle {
         targets.reduce(SensorCapability()) { $0.union($1.signal.sensors) }
     }
 
+    func requiredCapabilities(for role: PlayerRole) -> SensorCapability {
+        guard mode == .coop else { return requiredCapabilities }
+        return targets.reduce(into: SensorCapability()) { result, target in
+            if target.signal.shared || target.beta == (role == .beta) {
+                result.formUnion(target.signal.sensors)
+            }
+        }
+    }
+
     init(_ id: String, _ mode: PuzzleMode, _ symbol: String, _ hint: String,
          _ duration: Double, _ targets: Target...) {
         self.id = id

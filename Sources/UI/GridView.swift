@@ -44,14 +44,38 @@ enum Orbit {
 
     static func levels(_ duo: Bool) -> [any CoopPuzzle] { duo ? together : solo }
 
+    struct Sky: Sendable {
+        let levels: [any CoopPuzzle]
+        let graph: ConstellationLayout.MapGraph
+        let byID: [String: any CoopPuzzle]
+        let tints: [String: Color]
+
+        init(_ items: [any CoopPuzzle], duo: Bool) {
+            levels = items
+            let layout = ConstellationLayout.buildGraph(for: items.map(\.id), duo: duo)
+            graph = layout
+            byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+            tints = Dictionary(uniqueKeysWithValues: layout.nodes.map { ($0.id, $0.accent) })
+        }
+    }
+
+    private static let skies: [Sky] = (0..<4).map { key in
+        let duo = key >= 2
+        let nova = key % 2 == 1
+        return Sky(levels(duo).filter { ($0 is NovaPuzzle) == nova }, duo: duo)
+    }
+
+    static func layout(_ duo: Bool, nova: Bool) -> Sky {
+        skies[(duo ? 2 : 0) + (nova ? 1 : 0)]
+    }
+
     static func sky(_ duo: Bool, nova: Bool) -> [any CoopPuzzle] {
-        levels(duo).filter { ($0 is NovaPuzzle) == nova }
+        layout(duo, nova: nova).levels
     }
 
     static func tint(_ puzzle: any CoopPuzzle) -> Color {
         let duo = puzzle.mode == .coop
-        let i = sky(duo, nova: puzzle is NovaPuzzle).firstIndex { $0.id == puzzle.id } ?? 0
-        return hues[(i / 3 + (duo ? 2 : 0)) % hues.count]
+        return layout(duo, nova: puzzle is NovaPuzzle).tints[puzzle.id] ?? hues[0]
     }
 
     static func icon(_ puzzle: any CoopPuzzle) -> String {
@@ -146,9 +170,9 @@ struct GridView: View {
 
     var body: some View {
         let path = journey
-        let items = levels
-        let graph = ConstellationLayout.buildGraph(for: items.map(\.id), duo: duo)
-        let levelByID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let layout = Orbit.layout(duo, nova: nova)
+        let graph = layout.graph
+        let levelByID = layout.byID
 
         GeometryReader { geo in
             let viewport = geo.size
@@ -329,7 +353,7 @@ struct GridView: View {
                 stopInertia()
                 pendingReveal = nil
                 didRestoreCamera = false
-                restoreOrCenterCamera(graph: ConstellationLayout.buildGraph(for: levels.map(\.id), duo: duo))
+                restoreOrCenterCamera(graph: Orbit.layout(duo, nova: nova).graph)
             }
             .onDisappear {
                 stopInertia()
@@ -728,7 +752,7 @@ struct GridView: View {
         let path = journey
         if !path.allows(level.id, cluster: node.clusterIndex) {
             engine.triggerLockedFeedback()
-            if let next = path.next { focus(next, in: ConstellationLayout.buildGraph(for: levels.map(\.id), duo: duo)) }
+            if let next = path.next { focus(next, in: Orbit.layout(duo, nova: nova).graph) }
             return
         }
         if !engine.canPlay(level) {

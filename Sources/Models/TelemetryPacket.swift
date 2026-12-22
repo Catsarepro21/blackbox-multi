@@ -105,3 +105,34 @@ struct TelemetryPacket: Codable, Equatable, Sendable {
         self.hoveredPuzzleID = hoveredPuzzleID
     }
 }
+
+extension TelemetryPacket {
+    /// Construct an outbound reading from neutral defaults. Never send stale
+    /// measurements from the last star or local-only device state.
+    func shared(for required: SensorCapability) -> TelemetryPacket {
+        var packet = TelemetryPacket(senderID: senderID, timestamp: timestamp)
+        packet.roundID = roundID
+        packet.inputReady = inputReady
+        if required.contains(.motion) {
+            packet.pitch = pitch
+            packet.roll = roll
+            packet.yaw = yaw
+            packet.userAccelerationMagnitude = userAccelerationMagnitude
+            packet.gravityZ = gravityZ
+        }
+        if required.contains(.barometer) { packet.relativeAltitudeMeters = relativeAltitudeMeters }
+        if required.contains(.magnetometer) { packet.magneticFieldMicroTesla = magneticFieldMicroTesla }
+        if required.contains(.microphone) && inputReady { packet.micDecibels = micDecibels }
+        if required.contains(.proximity) { packet.isProximityCovered = isProximityCovered }
+        if required.contains(.batteryAndPower) {
+            packet.isCharging = isCharging
+            packet.isLowPowerMode = isLowPowerMode
+        }
+        if required.contains(.screenAndVolume) {
+            packet.screenBrightness = screenBrightness
+            packet.outputVolume = outputVolume
+        }
+        if required.contains(.systemEvents) { packet.didTakeScreenshot = didTakeScreenshot }
+        return packet
+    }
+}

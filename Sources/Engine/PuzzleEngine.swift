@@ -418,7 +418,9 @@ final class PuzzleEngine {
             }
             localTelemetry.roundID = roundID
             localTelemetry.timestamp = ProcessInfo.processInfo.systemUptime
-            multipeer.sendTelemetry(localTelemetry)
+            if let activePuzzle {
+                multipeer.sendTelemetry(localTelemetry.shared(for: activePuzzle.requiredCapabilities(for: localRole)))
+            }
             waitingForPeer = !isSimulatorOverrideEnabled && (!localTelemetry.inputReady || !remoteTelemetry.inputReady || lastRemoteTime == 0 ||
                 ProcessInfo.processInfo.systemUptime - lastRemoteTime > 0.65)
         }
