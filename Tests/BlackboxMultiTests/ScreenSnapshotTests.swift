@@ -15,6 +15,20 @@ final class ScreenSnapshotTests: XCTestCase {
 
         let player = PuzzleEngine(startHardwareLoop: false)
         let size = CGSize(width: 390, height: 844)
+        let sky = Orbit.layout(false, nova: false)
+        let star = try XCTUnwrap(sky.graph.nodes.first)
+        let puzzle = try XCTUnwrap(sky.byID[star.id])
+        let camera = CGPoint(x: star.position.x + 92, y: star.position.y - 96)
+        let anchor = UnitPoint(x: 0.5 - 92 / size.width, y: 0.5 + 96 / size.height)
+        let frames = try [CGFloat(1), 0.74, 0.36, 0.09, 0].map { phase in
+            let frame = ZStack {
+                GridView(engine: player, initialZoom: 1, initialCameraWorld: camera)
+                puzzlePreviewCard(for: puzzle, progress: 0.65)
+                    .modifier(StarAperture(open: phase, anchor: anchor, accent: star.accent, reduced: false))
+            }
+            return try renderHostedView(frame, size: size, label: "Flight")
+        }
+        try writeRowSheet(images: frames, itemSize: size, title: "RETURN", filename: "return.png")
         let start = try renderHostedView(Observatory(engine: player), size: size, label: "Start")
         player.solvedIDs = Set(PuzzleRegistry.soloPuzzles.prefix(18).map(\.id))
         let unlocked = try renderHostedView(Observatory(engine: player), size: size, label: "Unlocked")

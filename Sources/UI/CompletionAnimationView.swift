@@ -58,7 +58,7 @@ struct CompletionAnimationView: View {
             } else if reduceMotion {
                 canvas(phase: 0.92, family: family, seed: seed)
                     .task {
-                        try? await Task.sleep(for: .milliseconds(700))
+                        do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
                         notifyOnce()
                     }
             } else {
@@ -66,7 +66,7 @@ struct CompletionAnimationView: View {
                     let elapsed = timeline.date.timeIntervalSince(startDate)
                     let phase = OrbitDraw.clamp01(elapsed / duration)
                     canvas(phase: phase, family: family, seed: seed)
-                        .onChange(of: phase >= 1.0) { _, done in
+                        .onChange(of: phase >= 1.0, initial: true) { _, done in
                             if done { notifyOnce() }
                         }
                 }

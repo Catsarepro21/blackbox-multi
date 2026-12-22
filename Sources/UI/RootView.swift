@@ -12,6 +12,13 @@ struct RootView: View {
     @State private var showDebugHarness = false
     #endif
 
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.32, dampingFraction: 0.84)))
+    private var pull: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.32, dampingFraction: 0.84)))
+    private var pinch: CGFloat = 0
+
+    private var preview: CGFloat { reduceMotion ? 0 : OrbitExit.preview(max(pull, pinch)) }
+
     private var routeKey: String {
         if !engine.isOnboarded {
             return "onboarding"
@@ -39,22 +46,32 @@ struct RootView: View {
                 // Keep the 2D constellation universe alive underneath so star-to-world transitions
                 // expand and contract continuously without reloading or losing camera continuity.
                 GridView(engine: engine, transition: transition)
-                    .scaleEffect(engine.activePuzzle == nil ? 1.0 : (reduceMotion ? 1.0 : 1.14), anchor: anchorUnitPoint)
-                    .opacity(engine.activePuzzle == nil ? 1.0 : 0.0)
+                    .scaleEffect(engine.activePuzzle == nil ? 1.0 : (reduceMotion ? 1.0 : 1.08 - preview * 0.14), anchor: anchorUnitPoint)
+                    .opacity(engine.activePuzzle == nil ? 1.0 : Double(min(1, preview * 2.8)))
                     .allowsHitTesting(engine.activePuzzle == nil)
                     .accessibilityHidden(engine.activePuzzle != nil)
 
                 if let puzzle = engine.activePuzzle {
                     LevelScreen(engine: engine, puzzle: puzzle, transition: transition)
                         .id(puzzle.id)
-                        .transition(
-                            reduceMotion
-                                ? .opacity
-                                : .asymmetric(
-                                    insertion: .scale(scale: 0.16, anchor: anchorUnitPoint).combined(with: .opacity),
-                                    removal: .scale(scale: 0.16, anchor: anchorUnitPoint).combined(with: .opacity)
-                                )
-                        )
+                        .transition(StarFlight(anchor: anchorUnitPoint, accent: Orbit.tint(puzzle),
+                                               preview: preview, reduced: reduceMotion))
+                        .zIndex(2)
+                        .simultaneousGesture(MagnifyGesture()
+                            .updating($pinch) { value, state, _ in
+                                state = OrbitExit.pinch(value.magnification)
+                            }
+                            .onEnded { value in
+                                if value.magnification < 0.72 && engine.activePuzzleID == puzzle.id { engine.exitPuzzle() }
+                            })
+                        .simultaneousGesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                            .updating($pull) { value, state, _ in
+                                state = OrbitExit.pull(startX: value.startLocation.x, translation: value.translation)
+                            }
+                            .onEnded { value in
+                                if OrbitExit.pull(startX: value.startLocation.x, translation: value.translation) > 1,
+                                   engine.activePuzzleID == puzzle.id { engine.exitPuzzle() }
+                            })
                 }
             }
 
@@ -69,7 +86,9 @@ struct RootView: View {
         .animation(
             reduceMotion
                 ? .easeInOut(duration: 0.20)
-                : .spring(response: 0.54, dampingFraction: 0.86),
+                : (engine.activePuzzleID == nil
+                   ? .timingCurve(0.32, 0, 0.22, 1, duration: 0.46)
+                   : .spring(response: 0.52, dampingFraction: 0.94)),
             value: routeKey
         )
         .onChange(of: engine.activePuzzleID) { oldID, newID in

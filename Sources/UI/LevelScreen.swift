@@ -32,7 +32,7 @@ struct LevelScreen: View {
                 // Minimalist floating top bar
                 HStack {
                     Button {
-                        engine.exitPuzzle()
+                        leave()
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 15, weight: .light))
@@ -92,13 +92,13 @@ struct LevelScreen: View {
                             fixedPhase: previewSolvedPhase
                         ) {
                             if previewSolvedPhase == nil && engine.isSolved {
-                                engine.exitPuzzle()
+                                leave()
                             }
                         }
-                        .contentShape(Rectangle())
+                        .overlay { Color.clear.contentShape(Rectangle()) }
                         .onTapGesture {
                             if previewSolvedPhase == nil && engine.isSolved {
-                                engine.exitPuzzle()
+                                leave()
                             }
                         }
                     }
@@ -106,15 +106,6 @@ struct LevelScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 .contentShape(Rectangle())
-                .simultaneousGesture(MagnifyGesture().onEnded { value in
-                    if value.magnification < 0.72 { leave() }
-                })
-                .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { value in
-                    let d = value.translation
-                    if (value.startLocation.x < 36 && d.width > 65 && d.width > abs(d.height))
-                        || (d.height > 105 && d.height > abs(d.width) * 1.6) { leave() }
-                })
-
                 // Minimal integrated bottom chrome (stages, mic consent, or subtle harmonic cues)
                 VStack(spacing: 8) {
                     if puzzle.stageCount > 1 && !showCompletion {
@@ -127,6 +118,7 @@ struct LevelScreen: View {
                                     .frame(width: active ? 20 : 7, height: 3.5)
                             }
                         }
+                        .animation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: engine.sessionState.stage)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Stage \(min(puzzle.stageCount, engine.sessionState.stage + 1)) of \(puzzle.stageCount)")
                     }

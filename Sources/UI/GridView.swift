@@ -118,6 +118,7 @@ struct GridView: View {
     @State private var zoom: CGFloat = 0.72
     @State private var velocity: CGSize = .zero
     @State private var notice: String?
+    @State private var landingID: String?
     @State private var pendingReveal: Int?
     @State private var inertiaTask: Task<Void, Never>? = nil
     @State private var didRestoreCamera = false
@@ -207,6 +208,14 @@ struct GridView: View {
                     }
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                }
+
+                if !reduced, let landingID, let star = graph.nodes.first(where: { $0.id == landingID }) {
+                    LandingRing(accent: star.accent, solved: engine.solvedIDs.contains(landingID))
+                        .position(worldToScreen(star.position, viewport: viewport, zoom: effectiveZoom))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .id(landingID)
                 }
 
                 // Interactive hit targets only for nodes visible in the viewport (culled)
@@ -339,21 +348,36 @@ struct GridView: View {
             .onChange(of: path.open) { old, new in
                 if new > old && engine.isSolved { pendingReveal = (new - 1) * 3 }
             }
-            .onChange(of: engine.activePuzzleID) { _, id in
-                if id != nil {
-                    stopInertia()
-                    if let active = engine.activePuzzle { nova = active is NovaPuzzle }
-                }
-                else if let reveal = pendingReveal {
+            .onChange(of: engine.activePuzzleID) { old, id in
+                stopInertia()
+                if let id, let active = engine.activePuzzle {
+                    nova = active is NovaPuzzle
+                    // A partner can start a round on another sky or outside our viewport.
+                    if transition?.selectedStarID != id,
+                       let node = Orbit.layout(duo, nova: nova).graph.nodes.first(where: { $0.id == id }) {
+                        cameraWorld = node.position
+                        transition?.beginEntering(puzzleID: id, anchorUnit: CGPoint(x: 0.5, y: 0.5), accent: node.accent)
+                        transition?.finishEntering()
+                    }
+                } else if let old {
+                    let reveal = pendingReveal
                     pendingReveal = nil
-                    focus(reveal, in: graph)
+                    if reduced {
+                        if let reveal { focus(reveal, in: graph) }
+                    } else {
+                        land(on: old, reveal: reveal, graph: graph)
+                    }
                 }
             }
             .onChange(of: (duo ? 2 : 0) + (nova ? 1 : 0)) { _, _ in
                 stopInertia()
                 pendingReveal = nil
                 didRestoreCamera = false
-                restoreOrCenterCamera(graph: Orbit.layout(duo, nova: nova).graph)
+                let sky = Orbit.layout(duo, nova: nova).graph
+                if let id = engine.activePuzzleID, let star = sky.nodes.first(where: { $0.id == id }) {
+                    cameraWorld = star.position
+                    didRestoreCamera = true
+                } else { restoreOrCenterCamera(graph: sky) }
             }
             .onDisappear {
                 stopInertia()
@@ -721,7 +745,39 @@ struct GridView: View {
         }
     }
 
+    // Share cancellation with map input so touching the sky always takes control.
+    private func land(on id: String, reveal: Int?, graph: ConstellationLayout.MapGraph) {
+        inertiaTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(315))
+                guard engine.activePuzzleID == nil else { return }
+                landingID = id
+                try await Task.sleep(for: .milliseconds(560))
+                landingID = nil
+                guard let reveal, graph.nodes.indices.contains(reveal), engine.activePuzzleID == nil else { return }
+                // Canvas draws world coordinates directly. Interpolate the camera itself.
+                let start = cameraWorld
+                let target = graph.nodes[reveal].position
+                let startZoom = zoom
+                let clock = ContinuousClock()
+                let began = clock.now
+                while !Task.isCancelled {
+                    let elapsed = began.duration(to: clock.now).components
+                    let t = min(1, (CGFloat(elapsed.seconds) + CGFloat(elapsed.attoseconds) / 1e18) / 0.62)
+                    let eased = t * t * (3 - 2 * t)
+                    cameraWorld = CGPoint(x: start.x + (target.x - start.x) * eased,
+                                          y: start.y + (target.y - start.y) * eased)
+                    zoom = startZoom + (0.93 - startZoom) * eased
+                    if t >= 1 { break }
+                    try await Task.sleep(for: .milliseconds(16))
+                }
+                persistCamera()
+            } catch { return }
+        }
+    }
+
     private func stopInertia() {
+        landingID = nil
         inertiaTask?.cancel()
         inertiaTask = nil
     }
