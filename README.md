@@ -1,6 +1,6 @@
 # Orbit
 
-An iOS 17+ game with 60 solo and 42 two-phone puzzles. Move your phone or change its settings to bring each signal into range. Keep the signals aligned until the hold bar fills. Tap the question mark for a clue or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
+An iOS 17+ game with 60 solo and 42 two-phone puzzles. Move your phone or change its settings to bring each signal into range. Keep the signals aligned until the hold bar fills. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
 
 Tap the gold sparkles to switch between the original sky and Nova. Each sky has separate solo and shared progress. Two constellations start open. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
 
@@ -18,7 +18,9 @@ Tether, Accord and Orbit need two compatible Nearby Interaction devices. Sound l
 
 Install Xcode and XcodeGen on macOS. Run `xcodegen generate` from the repository root and open `BlackboxMulti.xcodeproj`. Choose the BlackboxMulti scheme and a simulator, then use Product → Test. Set a development signing team for physical phones. The Actions IPA is unsigned and needs signing before installation.
 
-Debug builds expose a simulator panel with a three-finger downward swipe. Sensor overrides can save real puzzle progress, so use a separate test installation.
+Open the top-right constellation button or swipe down with three fingers on the map to view progress, adjust clues, sound or haptics and reset saved progress. Solve any 18 distinct stars to unlock Zenith. This four-part finale works solo. It remembers the starting brightness and rewards returning to it. The crown records a completed finale.
+
+In simulator debug builds, swipe down with three fingers during a puzzle to open the sensor test panel. Use a separate test installation because simulated solves persist.
 
 ## Device validation
 

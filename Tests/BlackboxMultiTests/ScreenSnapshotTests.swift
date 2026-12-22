@@ -13,6 +13,14 @@ final class ScreenSnapshotTests: XCTestCase {
     func testRenderAllScreensAndAll102Puzzles() throws {
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
+        let player = PuzzleEngine(startHardwareLoop: false)
+        let size = CGSize(width: 390, height: 844)
+        let start = try renderHostedView(Observatory(engine: player), size: size, label: "Start")
+        player.solvedIDs = Set(PuzzleRegistry.soloPuzzles.prefix(18).map(\.id))
+        let unlocked = try renderHostedView(Observatory(engine: player), size: size, label: "Unlocked")
+        let end = try renderHostedView(ZenithView(engine: player), size: size, label: "Zenith")
+        try writeRowSheet(images: [start, unlocked, end], itemSize: size, title: "OBSERVATORY", filename: "observatory.png")
+
         // 1. Core screens (Onboarding, Solo Constellation, Co-op Connected, Co-op Searching)
         try renderCoreSheet(filename: "core_screens_dark.png")
 

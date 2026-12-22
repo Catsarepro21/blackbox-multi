@@ -24,6 +24,7 @@ final class MultipeerManager: NSObject {
         send(.readiness(missing, previous), mode: .reliable)
     }
 
+    var onDiscoveryFailure: (() -> Void)?
     var onCapabilities: ((Bool) -> Void)?
     private var visible = Set<MCPeerID>()
     private var selected: MCPeerID?
@@ -368,7 +369,7 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         didNotStartBrowsingForPeers error: Error
     ) {
         Task { @MainActor [weak self] in
-            if self?.browser === browser { self?.stop() }
+            if self?.browser === browser { self?.stop(); self?.onDiscoveryFailure?() }
         }
     }
 }
@@ -398,7 +399,7 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
         didNotStartAdvertisingPeer error: Error
     ) {
         Task { @MainActor [weak self] in
-            if self?.advertiser === advertiser { self?.stop() }
+            if self?.advertiser === advertiser { self?.stop(); self?.onDiscoveryFailure?() }
         }
     }
 }

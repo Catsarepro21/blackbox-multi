@@ -40,7 +40,7 @@ targets:
         NSBonjourServices:
           - "_bbmulti._tcp"
         NSNearbyInteractionUsageDescription: "Orbit uses Ultra Wideband spatial sensing to measure distance and direction between both iPhones during spatial puzzles."
-        NSMicrophoneUsageDescription: "Orbit uses the microphone to detect sound levels during acoustic co-op puzzles."
+        NSMicrophoneUsageDescription: "Orbit measures sound levels for solo and shared sound puzzles. Audio is not saved."
         NSMotionUsageDescription: "Orbit uses motion, orientation, and barometer sensors to detect device tilt, movement, and altitude changes during physical puzzles."
 
   BlackboxMultiTests:

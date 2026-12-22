@@ -8,7 +8,7 @@ struct RootView: View {
     @State private var transition = OrbitTransitionCoordinator()
     @State private var showLaunchOverlay = true
 
-    #if DEBUG
+    #if DEBUG && targetEnvironment(simulator)
     @State private var showDebugHarness = false
     #endif
 
@@ -86,9 +86,9 @@ struct RootView: View {
                 engine.stopPairing()
             }
         }
-        #if DEBUG
+        #if DEBUG && targetEnvironment(simulator)
         .modifier(ThreeFingerSwipeDownModifier {
-            showDebugHarness = true
+            if engine.activePuzzleID != nil { showDebugHarness = true }
         })
         .sheet(isPresented: $showDebugHarness) {
             SimulatorHarnessView(engine: engine, isPresented: $showDebugHarness)

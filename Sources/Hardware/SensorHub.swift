@@ -311,7 +311,14 @@ final class SensorHub {
             onIssue?("This phone can’t measure changes in altitude.")
             return
         }
-        altimeter.startRelativeAltitudeUpdates(to: barometerQueue) { [weak self] data, _ in
+        altimeter.startRelativeAltitudeUpdates(to: barometerQueue) { [weak self] data, error in
+            if error != nil {
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeCapabilities.contains(.barometer) else { return }
+                    self.onIssue?("Altitude unavailable. Check Motion & Fitness access and reopen this star.")
+                }
+                return
+            }
             guard let data else { return }
             let altitude = data.relativeAltitude.doubleValue
             let pressure = data.pressure.doubleValue

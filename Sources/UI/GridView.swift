@@ -97,7 +97,9 @@ struct GridView: View {
     @State private var pendingReveal: Int?
     @State private var inertiaTask: Task<Void, Never>? = nil
     @State private var didRestoreCamera = false
-    @State private var ambientPhase: Double = 0
+    @State private var observatory = false
+    @AppStorage("orbit.haptics") private var haptics = true
+    @AppStorage("orbit.lastSky") private var lastSky = false
 
     private var duo: Bool { engine.exploringTogether }
     private var linked: Bool { engine.connectionState == .connected }
@@ -165,7 +167,7 @@ struct GridView: View {
                 // Spatial constellation sky canvas (culls offscreen nodes & filaments)
                 TimelineView(.animation(
                     minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced, active: scenePhase == .active, idle: true),
-                    paused: engine.activePuzzleID != nil || OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced, stationary: !isCoopDimmed && transition?.recentlySolvedPuzzleID == nil && engine.partnerHoveredPuzzleID == nil && solvedRatio == 0)
+                    paused: observatory || engine.activePuzzleID != nil || OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced, stationary: !isCoopDimmed && transition?.recentlySolvedPuzzleID == nil && engine.partnerHoveredPuzzleID == nil && solvedRatio == 0)
                 )) { clock in
                     let t = reduced ? 0.0 : clock.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
@@ -259,6 +261,24 @@ struct GridView: View {
                     Spacer()
                 }
 
+                VStack {
+                    HStack {
+                        Spacer()
+                        Button {
+                            stopInertia()
+                            observatory = true
+                        } label: {
+                            Image(systemName: engine.zenithComplete ? "crown.fill" : "circle.hexagongrid")
+                                .font(.system(size: 19))
+                                .foregroundStyle(engine.canOpenZenith ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.75))
+                                .frame(width: 44, height: 44)
+                                .background(.black.opacity(0.8), in: Circle())
+                        }
+                        .accessibilityLabel("Progress, Zenith and settings")
+                    }.padding(.horizontal, 10)
+                    Spacer()
+                }
+
                 // Minimalist floating bottom control capsule
                 VStack {
                     Spacer()
@@ -268,7 +288,29 @@ struct GridView: View {
             }
             .contentShape(Rectangle())
             .onAppear {
+                if initialZoom == nil && initialCameraWorld == nil { nova = lastSky }
                 restoreOrCenterCamera(graph: graph)
+            }
+            .onChange(of: nova) { _, value in
+                if initialZoom == nil && initialCameraWorld == nil { lastSky = value }
+            }
+            .onChange(of: engine.discoveryIssue) { _, issue in
+                if let issue { notice = issue }
+            }
+            .onChange(of: engine.solvedIDs) { old, new in
+                if !old.isEmpty && new.isEmpty {
+                    pendingReveal = nil
+                    transition?.recentlySolvedPuzzleID = nil
+                    transition?.lastPlayedPuzzleID = nil
+                    cameraWorld = .zero
+                    zoom = 0.78
+                    savedSoloX = 0
+                    savedSoloY = 0
+                    savedDuoX = 0
+                    savedDuoY = 0
+                    savedSoloZoom = zoom
+                    savedDuoZoom = zoom
+                }
             }
             .onChange(of: path.open) { old, new in
                 if new > old && engine.isSolved { pendingReveal = (new - 1) * 3 }
@@ -295,7 +337,15 @@ struct GridView: View {
             }
         }
         .foregroundStyle(OrbitPalette.starlight)
-        .sensoryFeedback(.success, trigger: linked) { _, connected in connected }
+        .sensoryFeedback(.success, trigger: linked) { _, connected in connected && haptics }
+        .sheet(isPresented: $observatory) { Observatory(engine: engine) }
+        #if DEBUG
+        .onThreeFingerSwipeDown {
+            guard engine.activePuzzleID == nil, !observatory else { return }
+            stopInertia()
+            observatory = true
+        }
+        #endif
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK") { notice = nil }
         }

@@ -77,6 +77,21 @@ final class PuzzleEngine {
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     @ObservationIgnored private var lastTickDate: Date?
 
+    private static let zenithKey = "orbit.zenith"
+    private(set) var zenithComplete = false
+    var knownSolveCount: Int { solvedIDs.intersection(PuzzleRegistry.all.map(\.id)).count }
+    var canOpenZenith: Bool { Zenith.unlocked(solvedIDs) }
+    var discoveryIssue: String?
+
+    func markAlignment() { hapticEngine.playStageTick() }
+
+    func finishZenith() {
+        guard canOpenZenith else { return }
+        zenithComplete = true
+        userDefaults.set(true, forKey: Self.zenithKey)
+        hapticEngine.playSolveSnap()
+    }
+
     static let solvedIDsKey = "blackbox_multi_solved_ids"
     static let onboardedKey = "blackbox_multi_onboarded"
     static let exitHintShownKey = "blackbox_multi_exit_hint_shown"
@@ -101,6 +116,7 @@ final class PuzzleEngine {
         if let saved = userDefaults.stringArray(forKey: Self.solvedIDsKey) {
             self.solvedIDs = Set(saved)
         }
+        self.zenithComplete = userDefaults.bool(forKey: Self.zenithKey)
         self.isOnboarded = userDefaults.bool(forKey: Self.onboardedKey)
         self.hasShownExitHint = userDefaults.bool(forKey: Self.exitHintShownKey)
 
@@ -154,6 +170,7 @@ final class PuzzleEngine {
     private var lastSyncTime: TimeInterval = 0
 
     func exploreTogether() {
+        discoveryIssue = nil
         exploringTogether = true
         if startHardwareLoop && !isSimulatorOverrideEnabled { multipeer.start() }
     }
@@ -181,6 +198,7 @@ final class PuzzleEngine {
 
     func stopPairing() {
         interrupted = nil
+        discoveryIssue = nil
         exploringTogether = false
         loopTask?.cancel()
         loopTask = nil
@@ -359,7 +377,7 @@ final class PuzzleEngine {
 
         // Solo puzzles evaluate entirely locally without requiring a peer or broadcasting SyncPacket.
         if let puzzle = activePuzzle, puzzle.mode == .solo {
-            guard !isSolved else { return }
+            guard !isSolved, sensorNotice == nil else { return }
             if startHardwareLoop && !isSimulatorOverrideEnabled && puzzle.requiredCapabilities.contains(.microphone)
                 && !sensorHub.microphoneReady { return }
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
@@ -395,8 +413,8 @@ final class PuzzleEngine {
 
         if connectionState == .connected {
             if let puzzle = activePuzzle, startHardwareLoop && !isSimulatorOverrideEnabled {
-                localTelemetry.inputReady = !puzzle.requiredCapabilities(for: localRole).contains(.microphone)
-                    || sensorHub.microphoneReady
+                localTelemetry.inputReady = sensorNotice == nil && (!puzzle.requiredCapabilities(for: localRole).contains(.microphone)
+                    || sensorHub.microphoneReady)
             }
             localTelemetry.roundID = roundID
             localTelemetry.timestamp = ProcessInfo.processInfo.systemUptime
@@ -486,6 +504,7 @@ final class PuzzleEngine {
 
     private func finishCapture() {
         if let puzzle = activePuzzle, startHardwareLoop, !isSimulatorOverrideEnabled,
+           userDefaults.object(forKey: "orbit.sound") as? Bool != false,
            puzzle.requiredCapabilities.isDisjoint(with: [.screenAndVolume, .microphone]) {
             tone.play(stage: sessionState.stage)
         }
@@ -566,6 +585,8 @@ final class PuzzleEngine {
     func resetSolvedProgress() {
         if activePuzzle != nil { exitPuzzle() }
         solvedIDs.removeAll()
+        zenithComplete = false
+        userDefaults.removeObject(forKey: Self.zenithKey)
         isSolved = false
         progress = 0.0
         closeness = 0.0
@@ -615,13 +636,21 @@ final class PuzzleEngine {
     }
 
     private func configureCallbacks() {
+        multipeer.onDiscoveryFailure = { [weak self] in
+            guard let self, self.exploringTogether else { return }
+            self.discoveryIssue = "Check Local Network access for Orbit or LiveContainer in Settings, then tap Together to retry."
+        }
         multipeer.onReadiness = { [weak self] missing, previous in
             guard let self, self.connectionState == .connected else { return }
             self.peerMissing = missing
             self.peerPrevious = previous
             self.retryInterruptedPuzzle()
         }
-        sensorHub.onIssue = { [weak self] message in self?.sensorNotice = message }
+        sensorHub.onIssue = { [weak self] message in
+            guard let self, self.activePuzzle != nil, !self.isSolved else { return }
+            self.sensorNotice = message
+            if self.connectionState == .connected { self.advertiseReadiness() }
+        }
         multipeer.onCapabilities = { [weak self] supported in
             guard let self, self.connectionState == .connected else { return }
             let first = self.peerUWB == nil

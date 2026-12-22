@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 final class HapticEngine {
     private let supportsHaptics: Bool
+    private var enabled: Bool { supportsHaptics && (UserDefaults.standard.object(forKey: "orbit.haptics") as? Bool) != false }
     private var engine: CHHapticEngine?
     private var continuousPlayer: CHHapticAdvancedPatternPlayer?
     private var isContinuousPlaying = false
@@ -14,7 +15,7 @@ final class HapticEngine {
     }
 
     func prepare() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
 
         if engine == nil {
             do {
@@ -52,7 +53,7 @@ final class HapticEngine {
     }
 
     func updateProgress(_ progress: Double) {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
 
         let clamped = min(max(progress, 0.0), 1.0)
         guard clamped > 0.01 else {
@@ -106,7 +107,7 @@ final class HapticEngine {
     }
 
     func playStageTick() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 
@@ -129,7 +130,7 @@ final class HapticEngine {
     }
 
     func playLockedThud() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 
@@ -152,7 +153,7 @@ final class HapticEngine {
     }
 
     func playOcclusionTremor() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 
@@ -186,7 +187,7 @@ final class HapticEngine {
     func playSolveSnap() {
         stopContinuous()
 
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 

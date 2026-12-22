@@ -7,15 +7,17 @@ struct LevelScreen: View {
     var previewSolvedPhase: Double? = nil
 
     @State private var showHint = false
+    @State private var guided = false
+    @AppStorage("orbit.autoCues") private var autoCues = true
     @State private var seconds = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    private var tier: Int { OrbitGuidance.tier(seconds: seconds, bonus: engine.guidanceBonus) }
+    private var tier: Int { guided ? 2 : (autoCues ? OrbitGuidance.tier(seconds: seconds, bonus: engine.guidanceBonus) : 0) }
     private var counting: Bool {
-        scenePhase == .active && !engine.isSolved && !engine.waitingForPeer &&
+        autoCues && !guided && scenePhase == .active && !engine.isSolved && !engine.waitingForPeer &&
         !engine.needsMicrophone && !showHint && engine.sensorNotice == nil && seconds < 120
     }
     private var tint: Color { Orbit.tint(puzzle) }
@@ -53,15 +55,17 @@ struct LevelScreen: View {
                     Spacer()
 
                     Button {
-                        showHint = true
+                        if guided { showHint = true }
+                        else { guided = true }
                     } label: {
-                        Image(systemName: tier == 3 && !engine.isSolved ? "sparkle" : "questionmark.circle")
+                        Image(systemName: guided ? "questionmark.circle.fill" : (tier == 3 && !engine.isSolved ? "sparkle" : "questionmark.circle"))
                             .font(.system(size: 16, weight: .light))
-                            .foregroundStyle(tier == 3 && !engine.isSolved ? tint : OrbitPalette.starlight.opacity(0.45))
+                            .foregroundStyle((guided || tier == 3) && !engine.isSolved ? tint : OrbitPalette.starlight.opacity(0.45))
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
-                    .accessibilityLabel("Hint")
+                    .accessibilityLabel(guided ? "Show solution" : "Reveal visual clue")
+                    .disabled(showCompletion)
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
@@ -127,7 +131,7 @@ struct LevelScreen: View {
                         .accessibilityLabel("Stage \(min(puzzle.stageCount, engine.sessionState.stage + 1)) of \(puzzle.stageCount)")
                     }
 
-                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil && (tier > 0 || seconds >= 8) {
+                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil && (tier > 0 || (autoCues && seconds >= 8)) {
                         DiscoveryStrip(cues: engine.cues(for: puzzle), tint: tint, tier: tier, reduced: reduced)
                     }
 
@@ -178,8 +182,14 @@ struct LevelScreen: View {
         .alert(puzzle.levelTitle, isPresented: $showHint) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text((puzzle as? SettingsPuzzle)?.hint ?? puzzle.clue)
+            Text(solution)
         }
+    }
+
+    private var solution: String {
+        let clue = (puzzle as? SettingsPuzzle)?.hint ?? puzzle.clue
+        let role = engine.localRole == .alpha ? "A" : "B"
+        return puzzle.mode == .coop ? "You are \(role). \(clue)" : clue
     }
 
     private func leave() {
