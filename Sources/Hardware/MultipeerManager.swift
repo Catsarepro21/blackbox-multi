@@ -297,8 +297,9 @@ extension MultipeerManager: MCSessionDelegate {
     ) {
         let boxedPeer = UncheckedSendableBox(value: peerID)
         let rawState = state.rawValue
+        let identity = ObjectIdentifier(session)
         Task { @MainActor [weak self] in
-            guard let self, self.session === session, let resolvedState = MCSessionState(rawValue: rawState) else { return }
+            guard let self, let current = self.session, ObjectIdentifier(current) == identity, let resolvedState = MCSessionState(rawValue: rawState) else { return }
             self.handlePeerStateChange(boxedPeer.value, state: resolvedState)
         }
     }
@@ -308,8 +309,10 @@ extension MultipeerManager: MCSessionDelegate {
         didReceive data: Data,
         fromPeer peerID: MCPeerID
     ) {
+        let identity = ObjectIdentifier(session)
+        let peer = UncheckedSendableBox(value: peerID)
         Task { @MainActor [weak self] in
-            guard let self, self.session === session, self.connectedRemotePeerID == peerID else { return }
+            guard let self, let current = self.session, ObjectIdentifier(current) == identity, self.connectedRemotePeerID == peer.value else { return }
             self.handleReceivedData(data)
         }
     }
@@ -346,11 +349,13 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         withDiscoveryInfo info: [String: String]?
     ) {
         let tag = info?["v"]
+        let identity = ObjectIdentifier(browser)
+        let peer = UncheckedSendableBox(value: peerID)
         Task { @MainActor [weak self] in
-            guard let self, self.browser === browser, tag == Self.protocolTag,
-                  self.selected == nil, peerID.displayName != self.localPeerIDString,
-                  UUID(uuidString: peerID.displayName) != nil else { return }
-            if self.visible.insert(peerID).inserted { self.considerPeers() }
+            guard let self, let current = self.browser, ObjectIdentifier(current) == identity, tag == Self.protocolTag,
+                  self.selected == nil, peer.value.displayName != self.localPeerIDString,
+                  UUID(uuidString: peer.value.displayName) != nil else { return }
+            if self.visible.insert(peer.value).inserted { self.considerPeers() }
         }
     }
 
@@ -358,9 +363,11 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         _ browser: MCNearbyServiceBrowser,
         lostPeer peerID: MCPeerID
     ) {
+        let identity = ObjectIdentifier(browser)
+        let peer = UncheckedSendableBox(value: peerID)
         Task { @MainActor [weak self] in
-            guard let self, self.browser === browser else { return }
-            if self.visible.remove(peerID) != nil { self.considerPeers() }
+            guard let self, let current = self.browser, ObjectIdentifier(current) == identity else { return }
+            if self.visible.remove(peer.value) != nil { self.considerPeers() }
         }
     }
 
@@ -368,8 +375,11 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         _ browser: MCNearbyServiceBrowser,
         didNotStartBrowsingForPeers error: Error
     ) {
+        let identity = ObjectIdentifier(browser)
         Task { @MainActor [weak self] in
-            if self?.browser === browser { self?.stop(); self?.onDiscoveryFailure?() }
+            guard let self, let current = self.browser, ObjectIdentifier(current) == identity else { return }
+            self.stop()
+            self.onDiscoveryFailure?()
         }
     }
 }
@@ -385,8 +395,9 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
     ) {
         let boxedPeer = UncheckedSendableBox(value: peerID)
         let boxedHandler = UncheckedSendableBox(value: invitationHandler)
+        let identity = ObjectIdentifier(advertiser)
         Task { @MainActor [weak self] in
-            guard let self, self.advertiser === advertiser, context == Data(Self.protocolTag.utf8) else {
+            guard let self, let current = self.advertiser, ObjectIdentifier(current) == identity, context == Data(Self.protocolTag.utf8) else {
                 boxedHandler.value(false, nil)
                 return
             }
@@ -398,8 +409,11 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
         _ advertiser: MCNearbyServiceAdvertiser,
         didNotStartAdvertisingPeer error: Error
     ) {
+        let identity = ObjectIdentifier(advertiser)
         Task { @MainActor [weak self] in
-            if self?.advertiser === advertiser { self?.stop(); self?.onDiscoveryFailure?() }
+            guard let self, let current = self.advertiser, ObjectIdentifier(current) == identity else { return }
+            self.stop()
+            self.onDiscoveryFailure?()
         }
     }
 }
