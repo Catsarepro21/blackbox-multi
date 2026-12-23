@@ -1,0 +1,31 @@
+{
+  "name": "Orbit",
+  "identifier": "com.blackboxmulti.orbit.source",
+  "sourceURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/orbit-feed/source.json",
+  "iconURL": "https://github.com/Catsarepro21.png",
+  "apps": [
+    {
+      "name": "Orbit",
+      "bundleIdentifier": "com.blackboxmulti.BlackboxMulti",
+      "developerName": "Catsarepro21",
+      "localizedDescription": "105 puzzles for one or two iPhones. Explore the new second solo constellation beyond the screen.",
+      "iconURL": "https://github.com/Catsarepro21.png",
+      "tintColor": "61CDDF",
+      "versions": [
+        {
+          "version": "1.1.60",
+          "buildVersion": "60",
+          "date": "2026-12-23T13:11:26Z",
+          "downloadURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/3df6180fdbc3fdbe2078941faf101254af38f01f/Orbit.ipa",
+          "size": 2663958,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "version": "1.1.60",
+      "versionDate": "2026-12-23T13:11:26Z",
+      "downloadURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/3df6180fdbc3fdbe2078941faf101254af38f01f/Orbit.ipa",
+      "size": 2663958
+    }
+  ],
+  "news": []
+}
