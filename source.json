@@ -1,0 +1,31 @@
+{
+  "name": "Orbit",
+  "identifier": "com.blackboxmulti.orbit.source",
+  "sourceURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/orbit-feed/source.json",
+  "iconURL": "https://github.com/Catsarepro21.png",
+  "apps": [
+    {
+      "name": "Orbit",
+      "bundleIdentifier": "com.blackboxmulti.BlackboxMulti",
+      "developerName": "Catsarepro21",
+      "localizedDescription": "102 wordless puzzles for one or two iPhones.",
+      "iconURL": "https://github.com/Catsarepro21.png",
+      "tintColor": "61CDDF",
+      "versions": [
+        {
+          "version": "1.1.54",
+          "buildVersion": "54",
+          "date": "2026-12-23T09:22:50Z",
+          "downloadURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/5854764721bdf510146a5bfe66d8d30bc5f01a03/Orbit.ipa",
+          "size": 2434889,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "version": "1.1.54",
+      "versionDate": "2026-12-23T09:22:50Z",
+      "downloadURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/5854764721bdf510146a5bfe66d8d30bc5f01a03/Orbit.ipa",
+      "size": 2434889
+    }
+  ],
+  "news": []
+}
