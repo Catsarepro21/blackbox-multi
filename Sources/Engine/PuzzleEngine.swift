@@ -183,7 +183,10 @@ final class PuzzleEngine {
     func exploreTogether() {
         discoveryIssue = nil
         exploringTogether = true
-        if startHardwareLoop && !isSimulatorOverrideEnabled { multipeer.start() }
+        if startHardwareLoop && !isSimulatorOverrideEnabled {
+            if multipeer.connectionState == .searching { multipeer.stop() }
+            multipeer.start()
+        }
     }
 
     func chooseStar(_ id: String) {
@@ -651,9 +654,9 @@ final class PuzzleEngine {
     }
 
     private func configureCallbacks() {
-        multipeer.onDiscoveryFailure = { [weak self] in
+        multipeer.onDiscoveryFailure = { [weak self] reason in
             guard let self, self.exploringTogether else { return }
-            self.discoveryIssue = "Check Local Network access for Orbit or LiveContainer in Settings, then tap Together to retry."
+            self.discoveryIssue = reason
         }
         multipeer.onReadiness = { [weak self] missing, previous in
             guard let self, self.connectionState == .connected else { return }

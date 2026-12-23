@@ -24,7 +24,11 @@ final class MultipeerManager: NSObject {
         send(.readiness(missing, previous), mode: .reliable)
     }
 
-    var onDiscoveryFailure: (() -> Void)?
+    var onDiscoveryFailure: ((String) -> Void)?
+    private var radio: OrbitRadio?
+    private var fallback: Task<Void, Never>?
+    private var bonjourFailed = false
+    private var bluetoothIssue: String?
     var onCapabilities: ((Bool) -> Void)?
     private var visible = Set<MCPeerID>()
     private var selected: MCPeerID?
@@ -97,23 +101,84 @@ final class MultipeerManager: NSObject {
         updateState(.searching, role: nil)
         newAdvertiser.startAdvertisingPeer()
         newBrowser.startBrowsingForPeers()
+        // A host may silently filter an undeclared Bonjour service.
+        fallback = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            self?.startRadio()
+        }
+    }
+
+    private func stopBonjour() {
+        settleTask?.cancel()
+        settleTask = nil
+        visible.removeAll()
+        advertiser?.delegate = nil
+        advertiser?.stopAdvertisingPeer()
+        advertiser = nil
+        browser?.delegate = nil
+        browser?.stopBrowsingForPeers()
+        browser = nil
+    }
+
+    private func stopRadio() {
+        fallback?.cancel()
+        fallback = nil
+        radio?.stop()
+        radio = nil
+    }
+
+    private func discoveryFailed() {
+        guard selected == nil else { return }
+        bonjourFailed = true
+        stopBonjour()
+        if let bluetoothIssue { reportFailure(bluetoothIssue) }
+        else { startRadio() }
+    }
+
+    private func reportFailure(_ reason: String) {
+        stop()
+        onDiscoveryFailure?(reason)
+    }
+
+    private func startRadio() {
+        guard let session, selected == nil, radio == nil, visible.isEmpty else { return }
+        let link = OrbitRadio(session: session)
+        radio = link
+        link.detected = { [weak self] in
+            guard let self, self.selected == nil, self.visible.isEmpty else { return }
+            self.updateState(.connecting, role: nil)
+            self.startInviteTimeout()
+        }
+        link.ready = { [weak self] peer, data in
+            guard let self, self.selected == nil, self.visible.isEmpty, let current = self.session else { return }
+            self.stopBonjour()
+            self.select(peer)
+            current.connectPeer(peer, withNearbyConnectionData: data)
+        }
+        link.retry = { [weak self] in self?.restart() }
+        link.failed = { [weak self] reason in
+            guard let self else { return }
+            self.stopRadio()
+            self.bluetoothIssue = reason
+            if self.bonjourFailed { self.reportFailure(reason) }
+            else if self.selected == nil && self.visible.isEmpty {
+                self.cancelInviteTimeout()
+                self.updateState(.searching, role: nil)
+                self.onDiscoveryFailure?(reason + " Local network discovery is still active.")
+            }
+        }
+        link.start()
     }
 
     func stop() {
-        settleTask?.cancel()
-        settleTask = nil
+        stopRadio()
+        stopBonjour()
+        bonjourFailed = false
+        bluetoothIssue = nil
         retryTask?.cancel()
         retryTask = nil
-        visible.removeAll()
         selected = nil
         cancelInviteTimeout()
-        advertiser?.stopAdvertisingPeer()
-        advertiser?.delegate = nil
-        advertiser = nil
-
-        browser?.stopBrowsingForPeers()
-        browser?.delegate = nil
-        browser = nil
 
         session?.disconnect()
         session?.delegate = nil
@@ -207,6 +272,12 @@ final class MultipeerManager: NSObject {
     private func considerPeers() {
         guard selected == nil, session != nil else { return }
         settleTask?.cancel()
+        if !visible.isEmpty {
+            stopRadio()
+            cancelInviteTimeout()
+        } else if fallback == nil && bluetoothIssue == nil {
+            startRadio()
+        }
         updateState(visible.isEmpty ? .searching : .peerDetected, role: nil)
         guard visible.count == 1, let candidate = visible.first else { return }
         settleTask = Task { @MainActor [weak self] in
@@ -253,8 +324,8 @@ final class MultipeerManager: NSObject {
             cancelInviteTimeout()
             connectedRemotePeerID = peerID
             let role = HostElection.role(localID: localPeerIDString, remoteID: peerID.displayName)
-            advertiser?.stopAdvertisingPeer()
-            browser?.stopBrowsingForPeers()
+            stopRadio()
+            stopBonjour()
             updateState(.connected, role: role)
 
         case .notConnected:
@@ -378,8 +449,7 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         let identity = ObjectIdentifier(browser)
         Task { @MainActor [weak self] in
             guard let self, let current = self.browser, ObjectIdentifier(current) == identity else { return }
-            self.stop()
-            self.onDiscoveryFailure?()
+            self.discoveryFailed()
         }
     }
 }
@@ -412,8 +482,7 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
         let identity = ObjectIdentifier(advertiser)
         Task { @MainActor [weak self] in
             guard let self, let current = self.advertiser, ObjectIdentifier(current) == identity else { return }
-            self.stop()
-            self.onDiscoveryFailure?()
+            self.discoveryFailed()
         }
     }
 }

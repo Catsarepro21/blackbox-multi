@@ -8,7 +8,7 @@ The first three solo stars introduce tilt and banking. The six settings sequence
 
 ## Together
 
-Open the two-person constellation on both phones with the same build. Allow Local Network access if iOS asks. The lights converge and the stars brighten when the phones connect. Either person can choose a star. Both players can exit. Switching to solo or backgrounding stops discovery and ends the connection.
+Open the two-person constellation on both phones with the same build. Allow Local Network and Bluetooth if iOS asks. If Bonjour fails to start or sees nobody for five seconds, both phones can discover each other over Bluetooth. Stay on the Together map with Wi-Fi and Bluetooth on. The fallback exchanges a random peer ID and encrypted session setup data, then stops scanning. Gameplay still uses encrypted Multipeer Connectivity and may require Local Network access. Automatic discovery cannot verify who owns the other phone. The lights converge and the stars brighten when the phones connect. Either person can choose a star. Both players can exit. Switching to solo or backgrounding stops discovery and ends the connection.
 
 Discovery waits for a single compatible peer on each side. It cannot tell which player is your friend or measure who is closest. If several players are visible, the others can switch to solo. If a connection drops, the current round ends and discovery restarts. For sound puzzles, tap the microphone on the listening phone to enable it for that round.
 

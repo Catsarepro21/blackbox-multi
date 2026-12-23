@@ -37,6 +37,7 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSLocalNetworkUsageDescription: "Orbit uses the local network to automatically discover and pair with a nearby player's iPhone for two-player co-op puzzles."
+        NSBluetoothAlwaysUsageDescription: "Orbit uses Bluetooth to find a nearby player when local network discovery is unavailable in Together."
         NSBonjourServices:
           - "_bbmulti._tcp"
         NSNearbyInteractionUsageDescription: "Orbit uses Ultra Wideband spatial sensing to measure distance and direction between both iPhones during spatial puzzles."
