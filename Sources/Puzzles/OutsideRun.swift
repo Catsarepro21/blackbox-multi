@@ -10,6 +10,44 @@ struct SkyMemory {
     var seekingSeal = false
     var foundSeal = false
     var observatory = false
+    var petals = Int.random(in:4...7)
+    var finishedRoute = false
+
+    // A sign carried back to the sky. Its destination changes as the player
+    // experiments. Never replace the normal map controls or start a level.
+    struct Trace: Equatable {
+        let star: String
+        let symbol: String
+        let returnReady: Bool
+    }
+
+    var trace: Trace? {
+        guard let last = trail.last else { return nil }
+        if last == "keyhole" && seekingSeal && foundSeal {
+            return Trace(star:"keystone",symbol:"key.fill",returnReady:true)
+        }
+        if trail.first == "return-path" && trail.count == 2 && last != "return-path" {
+            return Trace(star:"return-path",symbol:"arrow.uturn.backward",returnReady:true)
+        }
+        guard !finishedRoute else { return nil }
+        switch last {
+        case "keystone":
+            return Trace(star:foundSeal ? last : "keyhole",symbol:"key",returnReady:foundSeal)
+        case "rudder":
+            return Trace(star:last,symbol:"minus.magnifyingglass",returnReady:zoom<=0.46)
+        case "flux-sweep":
+            return Trace(star:last,symbol:swept == 0 ? "minus.magnifyingglass" : "plus.magnifyingglass",returnReady:swept == 2)
+        case "north-star":
+            return Trace(star:last,symbol:"ellipsis",returnReady:followed)
+        case "return-path":
+            return Trace(star:last,symbol:"arrow.triangle.2.circlepath",returnReady:false)
+        case "power-cycle":
+            return Trace(star:last,symbol:"power",returnReady:exits>0)
+        case "silhouette":
+            return Trace(star:last,symbol:"circle.hexagongrid",returnReady:observatory)
+        default: return nil
+        }
+    }
 
     mutating func visit(_ id: String) -> Bool {
         let goal: Bool
@@ -22,6 +60,13 @@ struct SkyMemory {
         default: goal = false
         }
         if id != "power-cycle" { exits = 0 }
+        if id != "flux-sweep" { swept = 0 }
+        if id != "north-star" { followed = false }
+        if id == "silhouette" && trail.last != id {
+            observatory = false
+            petals = Int.random(in:4...7)
+        }
+        finishedRoute = goal || (id == "keystone" && foundSeal)
         trail = Array((trail + [id]).suffix(2))
         return goal
     }
@@ -55,7 +100,7 @@ struct OutsideRun {
         switch id {
         case "kite":
             if sample.micDecibels > -36 { copy.value = min(1,value+delta*0.55) }
-            else if !(0.55...0.85).contains(value) { copy.value = max(0,value-delta*0.35) }
+            else if !Self.kiteWindow.contains(value) { copy.value = max(0,value-delta*0.35) }
         case "firefly": if pressed { copy.value = min(1,value+delta/1.6) }
         case "hourglass": if latched { copy.value += delta }
         case "solo-stillness": if latched { copy.value = min(1,value+delta/8) }
@@ -64,6 +109,41 @@ struct OutsideRun {
         }
         return copy
     }
+    // The same windows drive the artwork, tactile cues and scoring.
+    static let flipWindow = 2.65...4.25
+    static let kiteWindow = 0.55...0.85
+    static let plugWindow = 0.44...0.77
+    static let swingEdge = 0.74
+    var swing: Double { sin(time*2) }
+    var swingSide: Int { abs(swing) < Self.swingEdge ? 0 : (swing < 0 ? -1 : 1) }
+    var echoTime: Double { time.truncatingRemainder(dividingBy:5) }
+    func echoOpen(_ index: Int) -> Bool { abs(echoTime-2.7-Double(index)) < 0.42 }
+
+    mutating func catchLight(_ point: CGPoint, at now: Double? = nil) {
+        let delta = now.map { min(0.08,max(0,$0-sampledAt)) } ?? 0
+        let x = sin((time+delta)*2)
+        let side = abs(x) < Self.swingEdge ? 0 : (x < 0 ? -1 : 1)
+        guard side != 0, hypot(point.x-Double(side)*100,point.y-42) <= 45 else {
+            wrong = true
+            return
+        }
+        wrong = false
+        if choice == -side { done = true }
+        else { choice = side }
+    }
+
+    func aligned(_ id: String) -> Bool {
+        switch id {
+        case "pendulum": return swingSide != 0 && swingSide != choice
+        case "hourglass": return latched && Self.flipWindow.contains(value)
+        case "keyhole": return pressed && seen && abs(abs(value)-1.57)<0.5
+        case "kite": return Self.kiteWindow.contains(value)
+        case "umbilical": return latched && Self.plugWindow.contains(value)
+        case "firefly": return pressed && value >= 1
+        default: return false
+        }
+    }
+
     var mark = 0.0
     var last = -10.0
     var pressed = false
@@ -125,12 +205,13 @@ struct OutsideRun {
             let wind = a.micDecibels > -36
             if wind { value = min(1,value+dt*0.55); mark = 0 }
             else {
-                if (0.55...0.85).contains(value) {
+                if Self.kiteWindow.contains(value) {
                     mark += dt
                     done = mark >= 0.32
                 } else { value = max(0,value-dt*0.35) }
             }
         case "keyhole":
+            value = a.roll
             if pressed && abs(a.roll) < 0.45 { latched = true }
             if pressed && latched && abs(abs(a.roll)-1.57) < 0.42 { seen = true }
             if !pressed {
@@ -156,11 +237,11 @@ struct OutsideRun {
             value = latched ? min(1,(time-mark)/8) : 0
             done = value >= 1
         case "hourglass":
-            if a.pitch < -0.95 && !latched { latched = true; mark = time }
+            if a.pitch < -0.95 && !latched { latched = true; mark = time; wrong = false }
             if latched {
                 value = time-mark
                 if a.pitch > 0.9 {
-                    done = (2.65...4.25).contains(value)
+                    done = Self.flipWindow.contains(value)
                     latched = false; wrong = !done
                 }
             }
@@ -174,7 +255,7 @@ struct OutsideRun {
             if a.isCharging && !latched { latched = true; mark = time }
             if latched {
                 value = (time-mark).truncatingRemainder(dividingBy:6)/6
-                if !a.isCharging { done = (0.44...0.77).contains(value); wrong = !done; latched = false }
+                if !a.isCharging { done = Self.plugWindow.contains(value); wrong = !done; latched = false }
             }
         case "firefly":
             if pressed { value = min(1,(time-mark)/1.6) }
@@ -183,8 +264,8 @@ struct OutsideRun {
             if beat < 0.3 { step = 0 }
             let loud = a.micDecibels > -25
             if loud && !latched {
-                if abs(beat-2.7) < 0.42 { step = 1 }
-                if step == 1 && abs(beat-3.7) < 0.42 { done = true }
+                if echoOpen(0) { step = 1 }
+                if step == 1 && echoOpen(1) { done = true }
             }
             latched = loud
         default: break

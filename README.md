@@ -49,3 +49,9 @@ The map uses display timestamps for glides and camera travel. Active motion scen
 ### Playing with the screen covered
 
 iOS may blank the display when your hand is near the top sensor. Hover without pressing. A soft tap means the sensor detected your hand. Two quick taps mean uncover or change position. A sharp tick confirms a step and a low buzz means retry. Night Watch and Blind and Loud need a sustained cover through the finish. Open the observatory and expand **Preview sensor taps** to try the patterns. Physical feedback requires a haptics-capable iPhone with Haptics enabled.
+
+### Discovering actions
+
+A colored ring around the close button means that the edge of the scene or the map matters. Some stars leave a matching symbol above the map controls. Tap it to locate a related star without changing zoom. A gold return arrow means there is something to take back. The Observatory can also contain part of a puzzle.
+
+Pendulum uses the two sockets directly. Hourglass, Kite and the charging cable give a tactile tick upon entering the highlighted interval. A blinking hand at the top points to the proximity sensor. The eye and the polarizing filter have in-scene solutions that leave your preferences alone. All of these details remain when automatic clues are off.

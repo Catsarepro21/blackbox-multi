@@ -194,3 +194,95 @@ extension OutsideTests {
         XCTAssertFalse(engine.isSolved)
     }
 }
+
+extension OutsideTests {
+    func testPendulumNeedsBothSocketsButNeverHelp() {
+        for direction in [-1.0,1.0] {
+            var run = OutsideRun()
+            let first = CGPoint(x:100*direction,y:42)
+            let second = CGPoint(x:-100*direction,y:42)
+            run.catchLight(first)
+            XCTAssertTrue(run.wrong)
+            run.time = direction > 0 ? .pi/4 : 3 * .pi/4
+            XCTAssertTrue(run.aligned("pendulum"))
+            run.catchLight(second)
+            XCTAssertEqual(run.choice,0)
+            run.catchLight(first)
+            XCTAssertFalse(run.aligned("pendulum"))
+            run.catchLight(first)
+            XCTAssertFalse(run.done)
+            run.time += .pi/2
+            XCTAssertTrue(run.aligned("pendulum"))
+            run.catchLight(second)
+            XCTAssertTrue(run.done)
+        }
+    }
+
+    func testHourglassOnlySignalsDuringReturnWindow() {
+        for wait in [2.2,2.7,3.3,4.1,4.6] {
+            var run = OutsideRun()
+            run.advance("hourglass",T(pitch:-1.25),dt:0.05)
+            run.advance("hourglass",T(pitch:-1.25),dt:wait)
+            let ready = run.aligned("hourglass")
+            XCTAssertEqual(ready,(2.65...4.25).contains(wait))
+            run.advance("hourglass",T(pitch:1.25),dt:0)
+            XCTAssertEqual(run.done,ready)
+            XCTAssertFalse(run.aligned("hourglass"))
+        }
+    }
+
+    func testFirstTrioAndEchoSignals() {
+        var run = OutsideRun()
+        run.pressed = true
+        run.advance("keyhole",T(roll:1.5),dt:0.1)
+        XCTAssertFalse(run.aligned("keyhole"))
+        run.advance("keyhole",T(),dt:0.1)
+        run.advance("keyhole",T(roll:1.5),dt:0.1)
+        XCTAssertTrue(run.aligned("keyhole"))
+        run = OutsideRun()
+        for _ in 0..<12 { run.advance("kite",T(micDecibels:-18),dt:0.1) }
+        XCTAssertTrue(run.aligned("kite"))
+        for _ in 0..<4 { run.advance("kite",T(micDecibels:-90),dt:0.1) }
+        XCTAssertTrue(run.done)
+        run = OutsideRun()
+        run.time = 0.7
+        XCTAssertFalse(run.echoOpen(0))
+        run.time = 2.7
+        XCTAssertTrue(run.echoOpen(0))
+        XCTAssertFalse(run.echoOpen(1))
+    }
+
+    func testSkyTraceFollowsTheActionAndClearsOnReturn() {
+        var sky = SkyMemory()
+        XCTAssertNil(sky.trace)
+        XCTAssertFalse(sky.visit("flux-sweep"))
+        XCTAssertEqual(sky.trace?.symbol,"minus.magnifyingglass")
+        sky.magnify(0.4)
+        XCTAssertEqual(sky.trace?.symbol,"plus.magnifyingglass")
+        XCTAssertEqual(sky.trace?.returnReady,false)
+        sky.magnify(1.9)
+        XCTAssertEqual(sky.trace?.returnReady,true)
+        XCTAssertTrue(sky.visit("flux-sweep"))
+        XCTAssertNil(sky.trace)
+        XCTAssertFalse(sky.visit("return-path"))
+        XCTAssertFalse(sky.visit("paper-plane"))
+        XCTAssertEqual(sky.trace?.star,"return-path")
+        XCTAssertEqual(sky.trace?.returnReady,true)
+        XCTAssertTrue(sky.visit("return-path"))
+        XCTAssertNil(sky.trace)
+    }
+
+    func testObservatoryPatternIsStableAcrossPeeks() {
+        var sky = SkyMemory()
+        sky.observatory = true
+        XCTAssertFalse(sky.visit("silhouette"))
+        XCTAssertFalse(sky.observatory)
+        let count = sky.petals
+        XCTAssertTrue((4...7).contains(count))
+        sky.observatory = true
+        XCTAssertTrue(sky.trace?.returnReady == true)
+        XCTAssertFalse(sky.visit("silhouette"))
+        XCTAssertEqual(count,sky.petals)
+        XCTAssertTrue(sky.observatory)
+    }
+}

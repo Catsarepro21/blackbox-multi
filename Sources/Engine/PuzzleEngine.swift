@@ -493,8 +493,12 @@ final class PuzzleEngine {
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
             if puzzle is OutsidePuzzle {
                 let priorPulse = outside.pulse
+                let wasAligned = outside.aligned(puzzle.id)
                 outside.advance(puzzle.id,soloTelemetry,dt:min(0.15,deltaTime))
-                if outside.pulse && !priorPulse && startHardwareLoop { hapticEngine.playStageTick() }
+                if startHardwareLoop && !outside.done &&
+                    ((outside.pulse && !priorPulse) || (!wasAligned && outside.aligned(puzzle.id))) {
+                    hapticEngine.playStageTick()
+                }
                 soloTelemetry.localGesture = outside.done
             }
             if puzzle is MetaPuzzle { soloTelemetry.localGesture = metaRun.result == .complete }
@@ -626,6 +630,7 @@ final class PuzzleEngine {
 
         if !wasSolved && stepResult.isSolved {
             finishCapture()
+            if puzzle.id == "silhouette" { skyMemory.finishedRoute = true }
             if puzzle.id == "keyhole" && skyMemory.seekingSeal { skyMemory.foundSeal = true }
             solvedIDs.insert(puzzle.id)
             persistSolvedIDs()

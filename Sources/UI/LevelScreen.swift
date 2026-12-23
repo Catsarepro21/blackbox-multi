@@ -40,9 +40,19 @@ struct LevelScreen: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
+                    .overlay {
+                        if !showCompletion && ["port","power-cycle","rudder","flux-sweep","north-star","return-path","keystone","silhouette"].contains(puzzle.id) {
+                            Circle().stroke(tint.opacity(0.7)).frame(width:32,height:32)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .accessibilityLabel("Back to levels")
 
                     Spacer()
+
+                    if engine.usesCoverGuide && !showCompletion {
+                        SensorRim(tint:tint,covered:engine.visualLocal.isProximityCovered)
+                    }
 
                     if puzzle.mode == .coop {
                         PartnerConnectionBadge(
@@ -56,10 +66,6 @@ struct LevelScreen: View {
                     Spacer()
 
                     Button {
-                        if puzzle.id == "pendulum" {
-                            let x = sin(engine.outside.time * 2)
-                            if abs(x) > 0.65 { engine.outside.mark = x; engine.outside.latched = true }
-                        }
                         if guided { showHint = true }
                         else { guided = true }
                     } label: {
@@ -132,7 +138,7 @@ struct LevelScreen: View {
                 .contentShape(Rectangle())
                 // Minimal integrated bottom chrome (stages, mic consent, or subtle harmonic cues)
                 VStack(spacing: 8) {
-                    if guided && puzzle.stageCount > 1 && !showCompletion {
+                    if (guided || engine.sessionState.stage > 0) && puzzle.stageCount > 1 && !showCompletion {
                         HStack(spacing: 7) {
                             ForEach(0..<puzzle.stageCount, id: \.self) { stage in
                                 let active = stage == engine.sessionState.stage
@@ -221,5 +227,33 @@ struct LevelScreen: View {
         if puzzle is SettingsPuzzle {
             engine.appearanceSample = (scheme == .dark, type)
         }
+    }
+}
+
+
+/// Point at the real sensor, without asking for a tap on the canvas.
+private struct SensorRim: View {
+    let tint: Color
+    let covered: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var lifted = false
+
+    var body: some View {
+        VStack(spacing:2) {
+            Capsule().fill(tint.opacity(covered ? 1 : 0.25))
+                .frame(width:54,height:6)
+                .overlay { Circle().fill(tint).frame(width:5,height:5) }
+            Image(systemName:"hand.raised.fill")
+                .font(.system(size:19))
+                .foregroundStyle(tint)
+                .offset(y:lifted ? -9 : 3)
+                .opacity(lifted ? 1 : 0.65)
+        }
+        .onAppear {
+            if !reduced { withAnimation(.easeInOut(duration:1.15).repeatForever()) { lifted = true } }
+        }
+        .allowsHitTesting(false)
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel("Proximity sensor at the top edge")
     }
 }

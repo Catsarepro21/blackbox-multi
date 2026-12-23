@@ -107,7 +107,11 @@ struct MetaCanvas: View {
             paintSeed(ctx,size,run)
         }
         .frame(width:256,height:230)
-        Image(systemName:"house").foregroundStyle(tint.opacity(0.6))
+        HStack(spacing:12) {
+            Image(systemName:"house")
+            Image(systemName:"clock")
+            Image(systemName:"arrow.uturn.backward")
+        }.foregroundStyle(tint.opacity(0.8))
             .accessibilityLabel("Leave Orbit for six seconds")
     }
 
@@ -126,11 +130,18 @@ struct MetaCanvas: View {
             if run.result == .complete { bud.light(0,-12,14,.white) }
         }
         d.light(0,48,10)
+        if let elapsed = run.elapsedAway {
+            let index = min(10,max(0,elapsed))-1
+            d.at(0,20,(index-4.5)*0.29).light(0,-94,6,elapsed>10 ? .orange : .white)
+        }
         for i in 0..<10 {
             let mark = d.at(0,20,(Double(i)-4.5)*0.29)
             let radius: Double = i >= 4 ? 4 : 2
             let color: Color = i >= 4 ? tint : Color.white.opacity(0.38)
-            mark.light(0,-119,radius,color)
+            mark.oval(0,-119,radius,radius,color,i>=4 ? 1 : 0)
+            if let elapsed = run.elapsedAway, Double(i+1)<=elapsed {
+                mark.oval(0,-106,3,3,run.result == .late ? .orange : .white,1)
+            }
         }
     }
 

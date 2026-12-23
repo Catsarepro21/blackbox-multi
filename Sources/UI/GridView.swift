@@ -157,6 +157,36 @@ struct GridView: View {
                              minimumOpen: engine.unlockedFloor(duo: duo))
     }
 
+    private var trace: SkyMemory.Trace? {
+        guard !duo, engine.activePuzzleID == nil else { return nil }
+        return engine.skyMemory.trace
+    }
+
+    @ViewBuilder private func traceButton(_ mark: SkyMemory.Trace, graph: ConstellationLayout.MapGraph) -> some View {
+        if let star = graph.nodes.first(where: { $0.id == mark.star }),
+           let level = Orbit.layout(false).byID[mark.star] {
+            Button {
+                stopInertia()
+                travel(star.position,toZoom:zoom)
+            } label: {
+                HStack(spacing:9) {
+                    Image(systemName:mark.symbol)
+                    if mark.returnReady { Image(systemName:"arrow.turn.up.left") }
+                    Canvas { ctx,size in
+                        OrbitGlyph.draw(for:mark.star,in:&ctx,center:CGPoint(x:12,y:12),radius:10,color:star.accent)
+                    }.frame(width:24,height:24)
+                }
+                .font(.system(size:16,weight:.medium))
+                .foregroundStyle(mark.returnReady ? OrbitPalette.solarAmber : star.accent)
+                .padding(.horizontal,14).frame(height:44)
+                .background(.black.opacity(0.92),in:Capsule())
+                .overlay(Capsule().stroke(star.accent.opacity(mark.returnReady ? 0.9 : 0.42)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Locate " + level.levelTitle)
+        }
+    }
+
     private func focus(_ index: Int, in graph: ConstellationLayout.MapGraph) {
         guard graph.nodes.indices.contains(index) else { return }
         stopInertia()
@@ -169,6 +199,7 @@ struct GridView: View {
         if reduced {
             cameraWorld = target
             zoom = toZoom
+            if !duo { engine.skyMemory.magnify(toZoom) }
             persistCamera()
             return
         }
@@ -178,7 +209,10 @@ struct GridView: View {
             let eased = t*t*(3-2*t)
             cameraWorld = CGPoint(x:start.x+(target.x-start.x)*eased, y:start.y+(target.y-start.y)*eased)
             zoom = initial+(toZoom-initial)*eased
-            if t >= 1 { persistCamera() }
+            if t >= 1 {
+                if !duo { engine.skyMemory.magnify(toZoom) }
+                persistCamera()
+            }
             return t < 1
         }
     }
@@ -305,8 +339,15 @@ struct GridView: View {
 
                 VStack {
                     OrbitTrail(progress: path, duo: duo) {
-                        if !duo && engine.skyMemory.trail.last == "north-star" { engine.skyMemory.followed = true }
-                        focus(path.next ?? 0, in: graph)
+                        if trace?.star == "north-star", let index = graph.nodes.firstIndex(where: { $0.id == "north-star" }) {
+                            engine.skyMemory.followed = true
+                            focus(index,in:graph)
+                        } else { focus(path.next ?? 0, in: graph) }
+                    }
+                    .overlay {
+                        if trace?.star == "north-star" && !engine.skyMemory.followed {
+                            Capsule().stroke(OrbitPalette.solarAmber).frame(height:27).allowsHitTesting(false)
+                        }
                     }
                     Spacer()
                 }
@@ -319,11 +360,16 @@ struct GridView: View {
                             engine.skyMemory.observatory = true
                             observatory = true
                         } label: {
-                            Image(systemName: engine.zenithComplete ? "crown.fill" : "circle.hexagongrid")
+                            Image(systemName: engine.zenithComplete && trace?.star != "silhouette" ? "crown.fill" : "circle.hexagongrid")
                                 .font(.system(size: 19))
                                 .foregroundStyle(engine.canOpenZenith ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.75))
                                 .frame(width: 44, height: 44)
                                 .background(.black.opacity(0.8), in: Circle())
+                        }
+                        .overlay {
+                            if trace?.star == "silhouette" && !engine.skyMemory.observatory {
+                                Circle().stroke(OrbitPalette.solarAmber).allowsHitTesting(false)
+                            }
                         }
                         .accessibilityLabel("Progress, Zenith and settings")
                     }.padding(.horizontal, 10)
@@ -333,6 +379,7 @@ struct GridView: View {
                 // Minimalist floating bottom control capsule
                 VStack {
                     Spacer()
+                    if let trace { traceButton(trace,graph:graph) }
                     controls(viewport: viewport, graph: graph)
                         .padding(.bottom, max(14, geo.safeAreaInsets.bottom > 0 ? 6 : 16))
                 }
@@ -341,6 +388,7 @@ struct GridView: View {
             .onAppear {
                 restoreOrCenterCamera(graph: graph)
             }
+            .sensoryFeedback(.selection,trigger:trace?.returnReady) { old,new in haptics && old == false && new == true }
             .onChange(of: engine.discoveryIssue) { _, issue in
                 if let issue { notice = issue }
             }
@@ -543,6 +591,7 @@ struct GridView: View {
         }
 
         // 4. Individual Puzzle Stars (4 distinct states: solved, available, unavailable, undiscovered)
+        let mark = trace
         for node in graph.nodes {
             guard visible.contains(node.position), let level = levelByID[node.id] else { continue }
             let rawPt = worldToScreen(node.position, viewport: size, zoom: zoom)
@@ -555,6 +604,12 @@ struct GridView: View {
                 isCoopLocked: isCoopDimmed,
                 progress: path
             )
+            if mark?.star == node.id {
+                let radius = 32 * min(1.35,max(0.62,zoom))
+                let box = CGRect(x:pt.x-radius,y:pt.y-radius,width:radius*2,height:radius*2)
+                let tone = mark?.returnReady == true ? OrbitPalette.solarAmber : node.accent
+                context.stroke(Path(ellipseIn:box),with:.color(tone),style:StrokeStyle(lineWidth:1.7,dash:[5,4]))
+            }
             let isSelected = transition?.selectedStarID == node.id
             let isPartnerHovered = (engine.partnerHoveredPuzzleID == node.id)
             let isRecentlySolved = (transition?.recentlySolvedPuzzleID == node.id)
@@ -780,6 +835,12 @@ struct GridView: View {
 
     private func toggleOverviewZoom(bounds: CGRect) {
         stopInertia()
+        if let trace, ["rudder","flux-sweep"].contains(trace.star),
+           let node = Orbit.layout(false).graph.nodes.first(where: { $0.id == trace.star }) {
+            let target = zoom <= 0.46 ? maxZoom : minZoom
+            travel(node.position,toZoom:target)
+            return
+        }
         let isZoomedOut = zoom < 0.64
         travel(isZoomedOut ? hardClamp(cameraWorld, bounds: bounds) : .zero, toZoom: isZoomedOut ? 1.05 : 0.48)
     }
@@ -867,6 +928,13 @@ struct GridView: View {
 
     // MARK: - Minimalist Floating Control Capsule
 
+    private var zoomSymbol: String {
+        if trace?.star == "rudder" || trace?.star == "flux-sweep" {
+            return zoom <= 0.46 ? "plus.magnifyingglass" : "minus.magnifyingglass"
+        }
+        return zoom < 0.64 ? "plus.magnifyingglass" : "scope"
+    }
+
     private func controls(viewport: CGSize, graph: ConstellationLayout.MapGraph) -> some View {
         HStack(spacing: 6) {
             ForEach([false, true], id: \.self) { mode in
@@ -891,7 +959,7 @@ struct GridView: View {
             Button {
                 toggleOverviewZoom(bounds: graph.worldBounds)
             } label: {
-                Image(systemName: zoom < 0.64 ? "plus.magnifyingglass" : "scope")
+                Image(systemName: zoomSymbol)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(OrbitPalette.starlight.opacity(0.75))
                     .frame(width: 40, height: 40)

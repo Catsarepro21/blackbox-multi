@@ -239,7 +239,12 @@ struct PairCanvas: View {
                 Canvas { ctx,_ in
                     let d = Ink(ctx:ctx,color:tint).at(size.width/2,size.height/2,0,unit)
                     var frame = state
-                    if ticking { frame.phase = min(1,state.phase+tick/1.65) }
+                    if ticking {
+                        let next = min(1,state.phase+tick/1.65)
+                        if Self.beatWindow.contains(next) == Self.beatWindow.contains(state.phase) {
+                            frame.phase = next
+                        }
+                    }
                     draw(d,frame,a,b)
                 }
             }
@@ -255,6 +260,8 @@ struct PairCanvas: View {
             })
         }
     }
+
+    static let beatWindow = 0.30...0.86
 
     private func move(_ p: CGPoint) {
         switch id {
@@ -280,7 +287,7 @@ struct PairCanvas: View {
             }
             lastAngle = angle
         case "waltz":
-            if finger == nil && (stage%2 == 0) == host && (0.3...0.86).contains(engine.sessionState.phase) { choose(stage+1) }
+            if finger == nil && (stage%2 == 0) == host && Self.beatWindow.contains(engine.sessionState.phase) { choose(stage+1) }
         default: break
         }
     }

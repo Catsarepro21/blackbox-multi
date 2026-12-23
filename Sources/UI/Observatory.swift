@@ -16,6 +16,9 @@ struct Observatory: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
+                    if engine.skyMemory.trail.last == "silhouette" {
+                        PetalSeal(count:engine.skyMemory.petals,tint:OrbitPalette.solarAmber)
+                    }
                     Button {
                         if engine.canOpenZenith {
                             if engine.exploringTogether { engine.stopPairing() }
@@ -88,6 +91,7 @@ struct Observatory: View {
         }
         .preferredColorScheme(.dark)
         .fullScreenCover(isPresented: $finale) { ZenithView(engine: engine) }
+        .onAppear { engine.skyMemory.observatory = true }
         .onChange(of: engine.activePuzzleID) { _, id in if id != nil { dismiss() } }
     }
 

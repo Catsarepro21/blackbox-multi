@@ -14,7 +14,11 @@ extension PairCanvas {
                 pivot.line([0,0,-side*99,0],nil,6)
                 d.line([side*99,0,side*99,79],faint,5)
             }
-            if host { d.at(0,86,x).rays(8,8,30,.white,4) }
+            if host {
+                d.at(0,86,x).rays(8,8,30,.white,4)
+                d.oval(0,86,40,40,i == 2 ? .white : tint,i == 2 ? 0 : 0.25)
+                if i>0 { d.light(-112+min(100,y)*2.24,-17,9,partner) }
+            }
             else {
                 let ship = d.at(-112+min(100,y)*2.24,-17)
                 ship.line([-28,-8,28,-8,15,12,-19,12],partner,2,fill:0.48)
@@ -72,12 +76,24 @@ extension PairCanvas {
             ring.rays(16,79,98,nil,8)
             ring.oval(0,0,74,74)
             ring.light(0,-96,8)
-            ring.line([0,-96,host ? 18 : -18,-96],.white,4)
+            let side = host ? 1.0 : -1.0
+            ring.line([0,-96,side*29,-92,side*21,-103,side*29,-92,side*17,-86],.white,3)
+            for j in 0..<12 where Double(j) < Double(mine)*0.12 {
+                d.at(0,0,side*Double(j)*Double.pi/6).oval(0,-117,3,3,.white,1)
+            }
             d.at(0,0,Double(other)*0.06283).rays(9,26,43,partner,5)
         case "darkroom":
             for j in 0...5 {
                 let f = d.at(0,0,Double(j)*Double.pi/3)
                 f.line([0,-91,77,-46,0,-y*32],nil,1.7,fill:0.16)
+            }
+            if host {
+                for j in 0...3 {
+                    let corner = d.at(0,0,Double(j) * .pi/2)
+                    corner.line([-106,-80,-106,-106,-80,-106],y == 1 ? .white : faint,3)
+                }
+            } else {
+                d.oval(0,0,34,34,.white,y == 1 ? 0.8 : 0.1,3)
             }
             if i>0 { d.light(0,0,31,.white) }
         case "power-handoff":
@@ -108,6 +124,12 @@ extension PairCanvas {
             for j in 0...3 {
                 let offset = Double(j)*46-69
                 d.box(offset,0,24,147,9,j%2 == 0 ? tint : partner,0)
+                let local = (j%2 == 0) == host
+                if i == j {
+                    let direction: Double = j<2 ? 1 : -1
+                    let arrow = d.at(offset,-102,direction>0 ? 0 : .pi)
+                    arrow.line([0,-14,0,12,-9,2,0,12,9,2],local ? .white : partner,2)
+                }
                 let h = 140*(i>j ? 1.0 : (i == j ? s.phase : 0))
                 if h>0 { d.box(offset,70-h/2,18,h,7,nil,0.6) }
             }
@@ -128,10 +150,20 @@ extension PairCanvas {
             }
         case "waltz":
             let lead = (i%2 == 0) == host
-            d.oval(0,0,85,85,lead ? tint : faint)
+            let left = Self.beatWindow.lowerBound*240-120
+            let right = Self.beatWindow.upperBound*240-120
+            let lit = lead && Self.beatWindow.contains(s.phase)
+            d.line([-120,0,120,0],faint)
+            d.box((left+right)/2,0,right-left,58,28,lit ? .white : (lead ? tint : faint),lit ? 0.25 : 0)
             d.light(s.phase*240-120,0,lead ? 18 : 6,lead ? tint : partner)
+            for j in 0...2 {
+                let x = Double(j-1)*40
+                let mine = (j%2 == 0) == host
+                d.oval(x,mine ? -73 : -95,j == i ? 10 : 6,j == i ? 10 : 6,mine ? tint : partner,j<i ? 1 : 0)
+            }
         case "flashbulb":
             d.light(0,54,x == 1 ? 30 : 10)
+            if i == 2 { d.oval(0,54,45,45,.white) }
             for j in 0...2 {
                 let bit = 4 >> j
                 let lit = x == 1 && (key.pattern & bit) != 0

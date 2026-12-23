@@ -114,6 +114,12 @@ struct PrintView: View {
                     .overlay { Circle().fill(Color.black).offset(x:48) }
                     .overlay { Circle().stroke(Color.white) }
             }
+            if id == "shutter" {
+                HStack(spacing:10) {
+                    Image(systemName:engine.outside.seen ? "checkmark.circle.fill" : "camera.viewfinder")
+                    Image(systemName:"arrow.down")
+                }.font(.title3)
+            }
             PhotosPicker(selection:$item,matching:.images) {
                 Image(systemName:engine.outside.wrong ? "arrow.counterclockwise" : "photo")
                     .font(.system(size:32,weight:.light)).frame(width:64,height:56)

@@ -41,6 +41,7 @@ struct MetaRun {
     let token: String
     let code: [Int]
     private(set) var entered = 0
+    private(set) var elapsedAway: Double?
     private(set) var away: TimeInterval?
     private(set) var result = Result.waiting
 
@@ -67,6 +68,7 @@ struct MetaRun {
         guard phase == .active, let start = away else { return }
         away = nil
         let elapsed = now-start
+        elapsedAway = elapsed
         result = elapsed < 5 ? .early : (elapsed > 10 ? .late : .complete)
     }
 }
