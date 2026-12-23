@@ -24,8 +24,8 @@ extension OutsideCanvas {
             k.oval(0,0,19,19,white,r.pressed ? 1 : 0.1,3)
             if r.seen { d.light(0,-90,7) }
         case "paper-plane":
-            let x = r.step == 1 ? -121 : (finger?.x ?? -49)
-            let p = d.at(x,r.step == 1 ? 0 : (finger?.y ?? 0))
+            let x: Double = r.step == 1 ? -121 : Double(finger?.x ?? -49)
+            let p = d.at(x,r.step == 1 ? 0 : Double(finger?.y ?? 0))
             p.line([-27,-22,34,0,-27,22,-13,0],nil,2,fill:0.27)
             p.line([-13,0,34,0],white)
             for i in 0...5 { d.light(58+Double(i)*17,0,Double(i)*0.55+1,faint) }

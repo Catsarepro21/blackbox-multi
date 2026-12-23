@@ -23,9 +23,12 @@ extension PairCanvas {
         case "scissors":
             for j in 0..<12 {
                 let offset = Double(j)*20-110
-                d.line([offset,host ? -offset : offset,offset+10,host ? -offset-10 : offset+10],faint,3)
+                let slope: Double = host ? -1 : 1
+                d.line([offset,slope*offset,offset+10,slope*(offset+10)],faint,3)
             }
-            let blade = d.at(finger?.x ?? -80,finger?.y ?? (host ? 80 : -80),host ? -0.79 : 0.79)
+            let fx: Double = finger.map { Double($0.x) } ?? -80
+            let fy: Double = finger.map { Double($0.y) } ?? (host ? 80 : -80)
+            let blade = d.at(fx,fy,host ? -0.79 : 0.79)
             for side in [-1.0,1] {
                 blade.oval(-25,side*11,11,11)
                 blade.line([-14,side*9,38,-side*12],nil,3)
@@ -34,7 +37,8 @@ extension PairCanvas {
             d.box(0,0,78,98,14,faint)
             d.line([-145,0,145,0],faint)
             if (i == 0) == host {
-                let jet = d.at(finger?.x ?? (host ? 0 : -124),0)
+                let jetX: Double = finger.map { Double($0.x) } ?? (host ? 0 : -124)
+                let jet = d.at(jetX,0)
                 jet.line([-24,-17,24,0,-24,17,-13,0],nil,2,fill:0.4)
                 jet.light(-12,0,5)
             }
