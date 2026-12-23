@@ -7,7 +7,6 @@ struct MetaCanvas: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        let run = engine.metaRun
         VStack(spacing: 18) {
             switch puzzle {
             case .dispatch: comet
@@ -16,67 +15,90 @@ struct MetaCanvas: View {
             }
         }
         .foregroundStyle(tint)
-        .animation(reduced ? nil : .easeOut(duration:0.22),value:run.entered)
-        .sensoryFeedback(.error,trigger:run.result) { _, r in r == .wrong || r == .early || r == .late }
+        .animation(reduced ? nil : Animation.easeOut(duration:0.22),value:engine.metaRun.entered)
+    }
+
+    private var cometArt: some View {
+        Canvas { ctx, size in
+            paintComet(ctx,size)
+        }
+        .frame(width:190,height:136)
+        .overlay(alignment:.topTrailing) { Image(systemName:"square.and.arrow.up") }
+        .contentShape(Rectangle())
+    }
+
+    private var sendComet: some View {
+        ShareLink(item: engine.metaRun.token) { cometArt }
+            .accessibilityLabel("Share comet")
+            .buttonStyle(.plain)
+    }
+
+    private var receiveComet: some View {
+        let round = engine.roundID
+        return PasteButton(payloadType: String.self) { items in
+            guard engine.roundID == round, engine.activePuzzleID == puzzle.id else { return }
+            engine.metaRun.receive(items.first ?? "")
+        }
+        .labelStyle(.iconOnly)
+        .tint(tint)
     }
 
     @ViewBuilder private var comet: some View {
-        let round = engine.roundID
-        let run = engine.metaRun
-        ShareLink(item: run.token) {
-            Canvas { ctx, size in
-                paintComet(ctx,size,run)
-            }
-            .frame(width:190,height:136)
-            .overlay(alignment:.topTrailing) { Image(systemName:puzzle.glyph) }
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel("Share comet")
-        .buttonStyle(.plain)
+        sendComet
         ZStack {
-            Ellipse().stroke(run.result == .wrong ? Color.orange : tint,style:StrokeStyle(lineWidth:1.5,dash:[6,5]))
+            Ellipse().stroke(engine.metaRun.result == .wrong ? Color.orange : tint,style:StrokeStyle(lineWidth:1.5,dash:[6,5]))
                 .frame(width:142,height:70)
                 .rotationEffect(.degrees(-12))
-            PasteButton(payloadType: String.self) { (items: [String]) in
-                guard engine.roundID == round, engine.activePuzzleID == puzzle.id else { return }
-                engine.metaRun.receive(items.first ?? "")
-            }
-            .labelStyle(.iconOnly)
-            .buttonBorderShape(.circle)
-            .tint(tint)
+            receiveComet
         }
     }
 
-    @ViewBuilder private var glass: some View {
-        let round = engine.roundID
-        let run = engine.metaRun
+    private var reflectedLabel: String {
+        let digits: [String] = engine.metaRun.code.map { digit in String(digit) }
+        return "Reflected digits " + digits.joined(separator:" ")
+    }
+
+    private var reflection: some View {
         HStack(spacing: 8) {
-            ForEach(run.code,id:\.self) { digit in
-                Text(String(digit)).font(.system(size:46,weight:.ultraLight,design:.rounded))
+            ForEach(engine.metaRun.code,id: \.self) { (digit: Int) in
+                Text(String(digit))
+                    .font(Font.system(size:46,weight:.ultraLight,design:.rounded))
                     .frame(width:42,height:70)
-                    .background(tint.opacity(0.09),in:Capsule())
+                    .background(Capsule().fill(tint.opacity(0.09)))
             }
         }
         .scaleEffect(x:-1,y:1)
         .accessibilityElement(children:.ignore)
-        .accessibilityLabel(Text("Reflected digits " + run.code.map { String($0) }.joined(separator:" ")))
+        .accessibilityLabel(Text(reflectedLabel))
+    }
+
+    private func key(_ digit: Int, round: UUID) -> some View {
+        Button {
+            guard engine.roundID == round, engine.activePuzzleID == puzzle.id else { return }
+            engine.metaRun.press(digit)
+        } label: {
+            Text(String(digit))
+                .font(Font.system(size:24,weight:.light,design:.rounded))
+                .frame(width:48,height:48)
+                .background(Circle().fill(Color.white.opacity(0.09)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var glass: some View {
+        reflection
         HStack(spacing: 16) {
-            ForEach(0..<4,id:\.self) { i in
-                Circle().fill(i < run.entered ? tint : Color.white.opacity(0.2)).frame(width:7,height:7)
+            ForEach(0..<4,id: \.self) { (i: Int) in
+                Circle().fill(i < engine.metaRun.entered ? tint : Color.white.opacity(0.2))
+                    .frame(width:7,height:7)
             }
         }
         HStack(spacing: 10) {
-            ForEach(MetaRun.keys,id:\.self) { digit in
-                Button {
-                    guard engine.roundID == round, engine.activePuzzleID == puzzle.id else { return }
-                    engine.metaRun.press(digit)
-                } label: {
-                    Text(String(digit)).font(.system(size:24,weight:.light,design:.rounded))
-                        .frame(width:48,height:48).background(.white.opacity(0.09),in:Circle())
-                }
-                .buttonStyle(.plain)
+            ForEach(MetaRun.keys,id: \.self) { (digit: Int) in
+                key(digit,round:engine.roundID)
             }
         }
+        .sensoryFeedback(.error,trigger:engine.metaRun.result == MetaRun.Result.wrong) { _, wrong in wrong }
     }
 
     @ViewBuilder private var seed: some View {
@@ -106,11 +128,13 @@ struct MetaCanvas: View {
         d.light(0,48,10)
         for i in 0..<10 {
             let mark = d.at(0,20,(Double(i)-4.5)*0.29)
-            mark.light(0,-119,i >= 4 ? 4 : 2,i >= 4 ? tint : Color.white.opacity(0.38))
+            let radius: Double = i >= 4 ? 4 : 2
+            let color: Color = i >= 4 ? tint : Color.white.opacity(0.38)
+            mark.light(0,-119,radius,color)
         }
     }
 
-    private func paintComet(_ ctx: GraphicsContext, _ size: CGSize, _ run: MetaRun) {
+    private func paintComet(_ ctx: GraphicsContext, _ size: CGSize) {
         let d = Ink(ctx:ctx,color:tint).at(Double(size.width)/2,Double(size.height)/2,-0.68)
         for i in -2...2 {
             let y: Double = Double(i)*9
