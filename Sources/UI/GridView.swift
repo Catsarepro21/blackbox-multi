@@ -187,6 +187,62 @@ struct GridView: View {
         }
     }
 
+    @ViewBuilder
+    private func mapControls(_ path: OrbitProgress, _ graph: ConstellationLayout.MapGraph,
+                             _ viewport: CGSize, _ bottom: CGFloat) -> some View {
+        VStack {
+            OrbitTrail(progress: path, duo: duo) {
+                if trace?.star == "north-star", let index = graph.nodes.firstIndex(where: { $0.id == "north-star" }) {
+                    engine.skyMemory.followed = true
+                    focus(index,in:graph)
+                } else { focus(path.next ?? 0, in: graph) }
+            }
+            .overlay {
+                if trace?.star == "north-star" && !engine.skyMemory.followed {
+                    Capsule().stroke(OrbitPalette.solarAmber).frame(height:27).allowsHitTesting(false)
+                }
+            }
+            Spacer()
+        }
+
+        VStack {
+            HStack {
+                Spacer()
+                Button {
+                    stopInertia()
+                    engine.skyMemory.observatory = true
+                    observatory = true
+                } label: {
+                    Image(systemName: engine.zenithComplete && trace?.star != "silhouette" ? "crown.fill" : "circle.hexagongrid")
+                        .font(.system(size: 19))
+                        .foregroundStyle(engine.canOpenZenith ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.75))
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.8), in: Circle())
+                }
+                .overlay {
+                    if trace?.star == "silhouette" && !engine.skyMemory.observatory {
+                        Circle().stroke(OrbitPalette.solarAmber).allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("Progress, Zenith and settings")
+            }.padding(.horizontal, 10)
+            Spacer()
+        }
+
+        // Minimalist floating bottom control capsule
+        VStack {
+            Spacer()
+            if let trace { traceButton(trace,graph:graph) }
+            controls(viewport: viewport, graph: graph)
+                .padding(.bottom, max(14, bottom > 0 ? 6 : 16))
+        }
+    }
+
+    private func finishTravel(_ scale: CGFloat) {
+        if !duo { engine.skyMemory.magnify(Double(scale)) }
+        persistCamera()
+    }
+
     private func focus(_ index: Int, in graph: ConstellationLayout.MapGraph) {
         guard graph.nodes.indices.contains(index) else { return }
         stopInertia()
@@ -199,8 +255,7 @@ struct GridView: View {
         if reduced {
             cameraWorld = target
             zoom = toZoom
-            if !duo { engine.skyMemory.magnify(toZoom) }
-            persistCamera()
+            finishTravel(toZoom)
             return
         }
         let began = CACurrentMediaTime()
@@ -209,10 +264,7 @@ struct GridView: View {
             let eased = t*t*(3-2*t)
             cameraWorld = CGPoint(x:start.x+(target.x-start.x)*eased, y:start.y+(target.y-start.y)*eased)
             zoom = initial+(toZoom-initial)*eased
-            if t >= 1 {
-                if !duo { engine.skyMemory.magnify(toZoom) }
-                persistCamera()
-            }
+            if t >= 1 { finishTravel(toZoom) }
             return t < 1
         }
     }
@@ -337,58 +389,12 @@ struct GridView: View {
                 })
                 .accessibilityHidden(true)
 
-                VStack {
-                    OrbitTrail(progress: path, duo: duo) {
-                        if trace?.star == "north-star", let index = graph.nodes.firstIndex(where: { $0.id == "north-star" }) {
-                            engine.skyMemory.followed = true
-                            focus(index,in:graph)
-                        } else { focus(path.next ?? 0, in: graph) }
-                    }
-                    .overlay {
-                        if trace?.star == "north-star" && !engine.skyMemory.followed {
-                            Capsule().stroke(OrbitPalette.solarAmber).frame(height:27).allowsHitTesting(false)
-                        }
-                    }
-                    Spacer()
-                }
-
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button {
-                            stopInertia()
-                            engine.skyMemory.observatory = true
-                            observatory = true
-                        } label: {
-                            Image(systemName: engine.zenithComplete && trace?.star != "silhouette" ? "crown.fill" : "circle.hexagongrid")
-                                .font(.system(size: 19))
-                                .foregroundStyle(engine.canOpenZenith ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.75))
-                                .frame(width: 44, height: 44)
-                                .background(.black.opacity(0.8), in: Circle())
-                        }
-                        .overlay {
-                            if trace?.star == "silhouette" && !engine.skyMemory.observatory {
-                                Circle().stroke(OrbitPalette.solarAmber).allowsHitTesting(false)
-                            }
-                        }
-                        .accessibilityLabel("Progress, Zenith and settings")
-                    }.padding(.horizontal, 10)
-                    Spacer()
-                }
-
-                // Minimalist floating bottom control capsule
-                VStack {
-                    Spacer()
-                    if let trace { traceButton(trace,graph:graph) }
-                    controls(viewport: viewport, graph: graph)
-                        .padding(.bottom, max(14, geo.safeAreaInsets.bottom > 0 ? 6 : 16))
-                }
+                mapControls(path,graph,viewport,geo.safeAreaInsets.bottom)
             }
             .contentShape(Rectangle())
             .onAppear {
                 restoreOrCenterCamera(graph: graph)
             }
-            .sensoryFeedback(.selection,trigger:trace?.returnReady) { old,new in haptics && old == false && new == true }
             .onChange(of: engine.discoveryIssue) { _, issue in
                 if let issue { notice = issue }
             }
@@ -449,6 +455,9 @@ struct GridView: View {
             }
         }
         .foregroundStyle(OrbitPalette.starlight)
+        .sensoryFeedback(.selection, trigger: trace?.returnReady ?? false) { old,new in
+            haptics && !old && new
+        }
         .sensoryFeedback(.success, trigger: linked) { _, connected in connected && haptics }
         .sheet(isPresented: $observatory) { Observatory(engine: engine) }
         #if DEBUG
