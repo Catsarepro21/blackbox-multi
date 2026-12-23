@@ -108,17 +108,16 @@ enum CoopCanvasRenderers {
 
     // 4. Waltz: Synchronized twin orbital dials tilting in unison
     private static func drawWaltz(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let sep = r.frame.width * 0.23
-        let rad: CGFloat = min(56, r.frame.width * 0.19)
-
-        for (dx, roll, isLocal) in [(-sep, r.alpha.roll, r.role == .alpha), (sep, r.beta.roll, r.role == .beta)] {
-            let c = CGPoint(x: r.center.x + dx, y: r.center.y)
-            let col = isLocal ? r.accent : OrbitPalette.starlight.opacity(0.70)
-            OrbitDraw.astrolabeRing(&ctx, center: c, radius: rad, color: col.opacity(0.28), ticks: 12, tickLength: 3)
-            var layer = ctx; layer.translateBy(x: c.x, y: c.y); layer.rotate(by: .radians(roll))
-            var bar = Path(); bar.move(to: CGPoint(x: -rad * 0.85, y: 0)); bar.addLine(to: CGPoint(x: rad * 0.85, y: 0))
-            OrbitDraw.luminousStroke(&layer, path: bar, color: col, lineWidth: 2.2, glowOpacity: 0.24)
-            OrbitDraw.celestialBody(&layer, center: CGPoint(x: rad * 0.85, y: 0), radius: 4.5, color: col, bloomScale: 2.0)
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        for first in [true,false] {
+            let side = first ? -1.0 : 1.0
+            let t = first ? r.alpha : r.beta
+            let ink = (r.role == .alpha) == first ? r.accent : Color.white
+            let body = scene.at(side*54,17,max(-0.55,min(0.55,t.roll)))
+            body.light(0,-81,12,ink)
+            body.line([0,-62,-33,27,33,27],ink,2,fill:0.32)
+            body.line([0,27,0,72,side*17,72],ink,3)
+            body.line([side*56,-80,0,-42,-side*54,-46],ink,2)
         }
     }
 
@@ -143,19 +142,22 @@ enum CoopCanvasRenderers {
 
     // 6. Light Wave: Paired luminous vessels transferring solar radiance from A to B
     private static func drawLightWave(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let la = OrbitDraw.clamp01(Double(r.alpha.screenBrightness))
-        let lb = OrbitDraw.clamp01(Double(r.beta.screenBrightness))
-        let sep = r.frame.width * 0.25
-        let pA = CGPoint(x: r.center.x - sep, y: r.center.y)
-        let pB = CGPoint(x: r.center.x + sep, y: r.center.y)
-
-        var conduit = Path(); conduit.move(to: pA); conduit.addLine(to: pB)
-        OrbitDraw.luminousStroke(&ctx, path: conduit, color: r.accent.opacity(0.55), lineWidth: 1.4, glowOpacity: 0.18)
-
-        OrbitDraw.astrolabeRing(&ctx, center: pA, radius: 46, color: OrbitPalette.starlight.opacity(0.22), ticks: 12, tickLength: 3)
-        OrbitDraw.astrolabeRing(&ctx, center: pB, radius: 46, color: OrbitPalette.starlight.opacity(0.22), ticks: 12, tickLength: 3)
-        OrbitDraw.celestialBody(&ctx, center: pA, radius: CGFloat(10 + la * 32), color: r.role == .alpha ? r.accent : OrbitPalette.solarAmber, bloomScale: 2.5)
-        OrbitDraw.celestialBody(&ctx, center: pB, radius: CGFloat(10 + lb * 32), color: r.role == .beta ? r.accent : OrbitPalette.solarAmber, bloomScale: 2.5)
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        for first in [true,false] {
+            let side = first ? -1.0 : 1.0
+            let t = first ? r.alpha : r.beta
+            let ink = (r.role == .alpha) == first ? r.accent : Color.white
+            let level = Double(t.screenBrightness)
+            let cup = scene.at(side*76,0)
+            cup.line([-43,-47,-36,58,36,58,43,-47],ink,2)
+            let y = 55-98*level
+            let w = 33+level*6
+            cup.line([-w,y,w,y,33,55,-33,55],ink,0.8,fill:0.44)
+            cup.thread(-w,y,0,y+6*sin(r.time*2),w,y,ink,2)
+        }
+        let f = r.time.truncatingRemainder(dividingBy:1)
+        scene.thread(-76,-61,0,-141,76,-61,r.accent.opacity(0.28))
+        scene.light(152*f-76,-61-160*f*(1-f),5)
     }
 
     // 7. Accord: UWB distance tension scale breathing in and out between two monoliths
@@ -215,23 +217,22 @@ enum CoopCanvasRenderers {
         }
     }
 
-    // 10. Volume Chorus: Dual harmonic equalizer stacks rising together
+    // 10. Volume Chorus: Two horns opening with volume
     private static func drawVolumeChorus(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let va = OrbitDraw.clamp01(Double(r.alpha.outputVolume))
-        let vb = OrbitDraw.clamp01(Double(r.beta.outputVolume))
-        let sep = r.frame.width * 0.22
-
-        for (dx, v, isLocal) in [(-sep, va, r.role == .alpha), (sep, vb, r.role == .beta)] {
-            let col = isLocal ? r.accent : OrbitPalette.starlight.opacity(0.75)
-            for b in 0..<6 {
-                let y = r.center.y + 56 - CGFloat(b) * 22
-                let lit = Double(b + 1) / 6.0 <= v + 0.05
-                let rect = CGRect(x: r.center.x + dx - 28, y: y - 5, width: 56, height: 10)
-                if lit {
-                    ctx.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(col))
-                } else {
-                    ctx.stroke(Path(roundedRect: rect, cornerRadius: 5), with: .color(OrbitPalette.starlight.opacity(0.20)), style: StrokeStyle(lineWidth: 1.0))
-                }
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        for first in [true,false] {
+            let side = first ? -1.0 : 1.0
+            let t = first ? r.alpha : r.beta
+            let tone = (r.role == .alpha) == first ? r.accent : Color.white.opacity(0.78)
+            let horn = scene.at(side*62,28,side*0.36)
+            let flare = 14 + 38*Double(t.outputVolume)
+            horn.thread(-7,45,-8,-10,-flare,-51,tone,3)
+            horn.thread(7,45,8,-10,flare,-51,tone,3)
+            horn.oval(0,-51,flare,12,tone,0.16+Double(t.outputVolume)*0.8)
+            horn.line([-7,45,-7,58,7,58,7,45],tone,2)
+            for i in -1...1 {
+                let ray = horn.at(0,-61,Double(i)*0.52)
+                ray.line([0,-6,0,-10-36*Double(t.outputVolume)],tone,2)
             }
         }
     }
@@ -267,21 +268,24 @@ enum CoopCanvasRenderers {
         }
     }
 
-    // 13. Elevator: Dual synchronized atmospheric altitude beacons ascending together
+    // 13. Elevator: Lift the cars together to open their doors
     private static func drawElevator(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let aH = OrbitDraw.clamp01(max(0, r.alpha.relativeAltitudeMeters - r.state.markerA) / 0.8)
-        let bH = OrbitDraw.clamp01(max(0, r.beta.relativeAltitudeMeters - r.state.markerB) / 0.8)
-        let trackH = r.frame.height * 0.56
-        let botY = r.center.y + trackH * 0.5
-        let sep = r.frame.width * 0.22
-
-        for (dx, h, isLocal) in [(-sep, aH, r.role == .alpha), (sep, bH, r.role == .beta)] {
-            let x = r.center.x + dx
-            var rail = Path(); rail.move(to: CGPoint(x: x, y: botY)); rail.addLine(to: CGPoint(x: x, y: botY - trackH))
-            ctx.stroke(rail, with: .color(OrbitPalette.starlight.opacity(0.20)), style: StrokeStyle(lineWidth: 1.0))
-            let y = botY - CGFloat(h) * trackH
-            OrbitDraw.celestialBody(&ctx, center: CGPoint(x: x, y: y), radius: 9, color: isLocal ? r.accent : OrbitPalette.starlight, bloomScale: 2.5)
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        for first in [true,false] {
+            let side = first ? -1.0 : 1.0
+            let t = first ? r.alpha : r.beta
+            let tone = (r.role == .alpha) == first ? r.accent : Color.white.opacity(0.78)
+            let baseline = first ? r.state.markerA : r.state.markerB
+            let height = OrbitDraw.clamp01((t.relativeAltitudeMeters-baseline)/0.55)
+            let car = scene.at(side*50,78-height*138)
+            car.box(0,0,77,74,6,tone,0.12)
+            car.line([-30,-37,0,-58,30,-37],tone,2)
+            car.line([0,-58,0,-211+height*138],tone.opacity(0.42))
+            let gap = 4+26*r.state.phase
+            car.line([-gap,36,-gap,-35,gap,-35,gap,36],tone)
+            car.light(0,-46,3+height*3,tone)
         }
+        scene.line([-110,-99,110,-99],r.accent.opacity(0.38),2)
     }
 
     // 14. Magnetic Bridge: Curved Lorentz flux arc transferring magnetic peak from A to B
@@ -303,34 +307,39 @@ enum CoopCanvasRenderers {
 
     // 15. Shutter Duo: Twin synchronized geometric viewfinders flashing together
     private static func drawShutterDuo(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let sep = r.frame.width * 0.24
-        for (dx, shot, isLocal) in [(-sep, r.alpha.didTakeScreenshot || r.state.flagA, r.role == .alpha),
-                                    (sep, r.beta.didTakeScreenshot || r.state.flagB, r.role == .beta)] {
-            let c = CGPoint(x: r.center.x + dx, y: r.center.y)
-            let col = isLocal ? r.accent : OrbitPalette.starlight.opacity(0.72)
-            let rect = CGRect(x: c.x - 38, y: c.y - 52, width: 76, height: 104)
-            if shot { ctx.fill(Path(roundedRect: rect, cornerRadius: 8), with: .color(col.opacity(0.28))) }
-            OrbitDraw.luminousStroke(&ctx, path: Path(roundedRect: rect, cornerRadius: 8), color: col, lineWidth: 1.6, glowOpacity: shot ? 0.28 : 0.12)
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        for first in [true,false] {
+            let side = first ? -1.0 : 1.0
+            let t = first ? r.alpha : r.beta
+            let tone = (r.role == .alpha) == first ? r.accent : Color.white.opacity(0.78)
+            let snapped = t.didTakeScreenshot || (first ? r.state.flagA : r.state.flagB)
+            let plate = scene.at(side*(snapped ? 27 : 60),0,side*(snapped ? 0 : 0.16))
+            plate.box(0,0,81,124,3,tone,snapped ? 0.52 : 0.07)
+            for i in -3...3 {
+                plate.box(side*31,Double(i)*16,6,8,1,tone,0.6)
+            }
+            plate.line([0,-32,side*21,0,0,32,-side*19,0],tone,1.6,fill:0.27)
+            if snapped { plate.light(0,0,8,tone) }
         }
     }
 
-    // 16. Silent March: Flowing kinetic particle stream above a hushed acoustic horizon
+    // 16. Silent March: Footprints reveal noise as ripples
     private static func drawSilentMarch(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let motion = OrbitDraw.clamp01((r.alpha.userAccelerationMagnitude + r.beta.userAccelerationMagnitude) / 0.8)
-        let quiet = 1.0 - OrbitDraw.clamp01((Double(max(r.alpha.micDecibels, r.beta.micDecibels)) + 60) / 50)
-        let span = r.frame.width * 0.78
-
-        // Flowing kinetic cadence dots
-        for i in 0..<9 {
-            let frac = (Double(i) / 9.0 + r.time * (0.15 + motion * 0.45)).truncatingRemainder(dividingBy: 1.0)
-            let x = r.center.x - span * 0.5 + CGFloat(frac) * span
-            OrbitDraw.celestialBody(&ctx, center: CGPoint(x: x, y: r.center.y - 26), radius: 3.5, color: r.accent, bloomScale: 2.0)
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        for first in [true,false] {
+            let side = first ? -1.0 : 1.0
+            let t = first ? r.alpha : r.beta
+            let tone = (r.role == .alpha) == first ? r.accent : Color.white.opacity(0.78)
+            let motion = OrbitDraw.clamp01(t.userAccelerationMagnitude*4)
+            let noise = OrbitDraw.clamp01((Double(t.micDecibels)+55)/40)
+            for i in 0..<3 {
+                let step = (Double(i)+r.time*motion).truncatingRemainder(dividingBy:3)
+                let foot = scene.at(side*30,99-step*75+side*16,side*0.16)
+                foot.oval(0,-8,12,17,tone,0.2+0.6*motion)
+                foot.oval(0,16,9,6,tone,0.55)
+                if noise > 0.1 { foot.oval(0,0,16+23*noise,26+25*noise,.orange.opacity(noise)) }
+            }
         }
-        // Quiet acoustic floor line
-        var line = Path()
-        line.move(to: CGPoint(x: r.center.x - span * 0.5, y: r.center.y + 26))
-        line.addLine(to: CGPoint(x: r.center.x + span * 0.5, y: r.center.y + 26))
-        OrbitDraw.luminousStroke(&ctx, path: line, color: OrbitPalette.starlight.opacity(0.25 + quiet * 0.6), lineWidth: 1.5, glowOpacity: 0.16)
     }
 
     // 17. Prism Lock: Illuminated equilateral triangle locking tilt, light, and stillness
@@ -353,24 +362,22 @@ enum CoopCanvasRenderers {
         }
     }
 
-    // 18. Crescendo: 3 concentric acoustic tiers expanding together from quiet to loud
+    // 18. Crescendo: Sound opens a pair of flowers
     private static func drawCrescendo(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let mic = OrbitDraw.clamp01((Double(max(r.alpha.micDecibels, r.beta.micDecibels)) + 60) / 60)
-        let locked = r.isSolved ? 3 : r.state.stage
-
-        for i in 0..<3 {
-            let w = r.frame.width * (0.76 - CGFloat(i) * 0.18)
-            let y = r.center.y + CGFloat(1 - i) * 44
-            let done = i < locked
-            let active = i == locked
-            let rect = CGRect(x: r.center.x - w * 0.5, y: y - 13, width: w, height: 26)
-            if done {
-                ctx.fill(Path(roundedRect: rect, cornerRadius: 13), with: .color(r.accent))
-            } else if active {
-                let fillW = max(26, w * CGFloat(mic))
-                ctx.fill(Path(roundedRect: CGRect(x: rect.minX, y: rect.minY, width: fillW, height: 26), cornerRadius: 13), with: .color(r.accent.opacity(0.55)))
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        for first in [true,false] {
+            let side = first ? -1.0 : 1.0
+            let t = first ? r.alpha : r.beta
+            let tone = (r.role == .alpha) == first ? r.accent : Color.white.opacity(0.78)
+            let energy = OrbitDraw.clamp01((Double(t.micDecibels)+60)/52)
+            let flower = scene.at(side*66,0)
+            flower.thread(0,0,side*21,65,-side*17,112,tone,2)
+            for i in 0..<7 {
+                let petal = flower.at(0,0,(Double(i)-3)*(0.12+energy*0.78))
+                let reach = 32+energy*23
+                petal.oval(0,-reach/2,7+energy*4,reach/2,tone,0.25)
             }
-            ctx.stroke(Path(roundedRect: rect, cornerRadius: 13), with: .color(OrbitPalette.starlight.opacity(0.28)), style: StrokeStyle(lineWidth: 1.0))
+            flower.light(0,0,5+Double(r.state.stage)*3,tone)
         }
     }
 }

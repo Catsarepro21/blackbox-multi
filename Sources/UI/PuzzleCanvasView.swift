@@ -103,9 +103,6 @@ struct PuzzleCanvasView: View {
                 }
             }
         }
-        .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) {
-            engine.exitPuzzle()
-        })
         .onAppear {
             if !engine.hasShownExitHint {
                 engine.markExitHintShown()
@@ -327,7 +324,7 @@ struct PuzzleCanvasView: View {
         }
     }
 
-    // MARK: - 5. Solo Stillness (Orbital Particles Settling into Eclipsed Singularity)
+    // MARK: - 5. Solo Stillness (A closing eye)
 
     private func drawSoloStillness(
         _ ctx: inout GraphicsContext,
@@ -340,25 +337,27 @@ struct PuzzleCanvasView: View {
         accent: Color
     ) {
         let lock = isSolved ? 1.0 : progress
-        let r = min(frame.width, frame.height) * 0.28
-        let accel = OrbitDraw.clamp01(telemetry.userAccelerationMagnitude / 0.30)
-        let align = (telemetry.isProximityCovered ? 0.5 : 0.0) + (telemetry.isFaceDown ? 0.5 : 0.0)
-
-        // 18 orbiting particles that scatter when moving and settle onto a crisp ring when still
-        for i in 0..<18 {
-            let ang = Double(i) * (2.0 * .pi / 18.0) + time * (0.25 + accel * 2.2)
-            let scatter = CGFloat(accel * Double(r) * 0.52 * (0.4 + OrbitDraw.hash01(i * 17)))
-            let dist = r * 1.05 + scatter
-            let pt = CGPoint(x: center.x + CGFloat(cos(ang)) * dist, y: center.y + CGFloat(sin(ang)) * dist)
-            OrbitDraw.celestialBody(&ctx, center: pt, radius: i % 3 == 0 ? 3.2 : 2.0, color: accel < 0.15 ? accent : OrbitPalette.starlight.opacity(0.6), bloomScale: 2.0, bloomIntensity: 0.18)
+        let scene = Ink(ctx:ctx,color:accent).at(center.x,center.y,0,min(frame.width,frame.height)/300)
+        let scatter = OrbitDraw.clamp01(telemetry.userAccelerationMagnitude*5)
+        let shut = telemetry.isProximityCovered || telemetry.isFaceDown
+        let gap = shut ? 2.0 : 57.0
+        for side in [-1.0,1] {
+            scene.thread(-109,0,0,side*gap*2,109,0,accent,2)
+            for n in -4...4 {
+                let x = Double(n)*21
+                let y = side*gap*(1-x*x/11881)
+                scene.line([x,y,x*1.16,y+side*16],accent.opacity(0.5))
+            }
         }
-
-        // Core eclipse
-        OrbitDraw.luminousStroke(&ctx, path: Path(ellipseIn: CGRect(x: center.x - r * 0.72, y: center.y - r * 0.72, width: r * 1.44, height: r * 1.44)), color: accent, lineWidth: 2.0, glowOpacity: 0.25)
-        let shift = CGFloat(1.0 - max(align, lock)) * r * 0.55
-        let occR = r * 0.67
-        ctx.fill(Path(ellipseIn: CGRect(x: center.x + shift - occR, y: center.y - shift * 0.4 - occR, width: occR * 2, height: occR * 2)), with: .color(OrbitPalette.oledBlack))
-
+        if !shut {
+            scene.oval(0,0,36,36,accent,0.25)
+            scene.light(0,0,9)
+        }
+        for n in 0..<19 {
+            let x = Double(n-9)*13
+            let y = (1-lock)*(52+36*OrbitDraw.hash01(n)+scatter*31)
+            scene.oval(x,y*(n.isMultiple(of:2) ? 1 : -1),1.8,1.8,.white,1,0)
+        }
     }
 
     // MARK: - 6. Solo Polarity (Magnetic Dipole with Live Particle Trajectories)

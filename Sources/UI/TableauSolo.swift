@@ -47,7 +47,7 @@ extension Tableau {
 
     func puppet() {
         let open = voice(a)*36
-        let y = -gain*51
+        let y = -gain*41
         d.line([-91,-115,91,-115],white,3)
         for i in [-1.0,1] {
             d.line([i*81,-114,i*50,y-49],dim)

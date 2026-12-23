@@ -47,7 +47,6 @@ struct SettingsPuzzleRendererView: View {
                 drawStepOrbit(&context, center: CGPoint(x: center.x, y: center.y + radius + 42), step: step, total: total)
             }
         }
-        .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) { engine.exitPuzzle() })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Settings puzzle, \(step) of \(total) steps complete")
     }
@@ -119,20 +118,20 @@ struct SettingsPuzzleRendererView: View {
         OrbitDraw.luminousStroke(&ctx, path: poly, color: accent, lineWidth: 1.6, glowOpacity: 0.22)
     }
 
-    // 3. Reserve (Low Power Mode toggle): Crystalline energy lattice
+    // 3. Reserve (Low Power Mode toggle): Filament bulb
     private func drawReserve(_ ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, step: Int, isLowPower: Bool, time: TimeInterval, progress: Double) {
-        let cellColor = isLowPower ? OrbitPalette.solarAmber : accent
-        let hex = OrbitDraw.polygonPath(center: center, radius: radius * 0.86, sides: 6)
-        ctx.fill(hex, with: .color(cellColor.opacity(isLowPower ? 0.14 : 0.06)))
-        OrbitDraw.luminousStroke(&ctx, path: hex, color: cellColor, lineWidth: 1.8, glowOpacity: 0.22)
-
-        // Inner hexagonal energy bars
-        for i in 0..<3 {
-            let y = center.y + CGFloat(1 - i) * (radius * 0.34)
-            let w = radius * (i == 1 ? 0.92 : 0.62)
-            let active = isLowPower ? (i == 0) : (i <= step)
-            let bar = CGRect(x: center.x - w * 0.5, y: y - 5, width: w, height: 10)
-            ctx.fill(Path(roundedRect: bar, cornerRadius: 5), with: .color(active ? cellColor : OrbitPalette.starlight.opacity(0.12)))
+        let tone = isLowPower ? OrbitPalette.solarAmber : accent
+        let bulb = Ink(ctx:ctx,color:tone).at(center.x,center.y,0,radius/111)
+        bulb.thread(-26,38,-114,-87,0,-93,tone,2)
+        bulb.thread(26,38,114,-87,0,-93,tone,2)
+        bulb.line([-26,38,26,38,22,65,-22,65,-26,38],tone,2,fill:0.22)
+        bulb.line([-14,76,14,76],tone,4)
+        bulb.line([-12,38,-25,-26,0,-5,25,-26,12,38],.white,2)
+        bulb.light(0,-12,isLowPower ? 4 : 19)
+        if !isLowPower {
+            for i in -3...3 {
+                bulb.at(0,-25,Double(i)*0.56).line([0,-80,0,-100],tone,3)
+            }
         }
     }
 
@@ -162,7 +161,7 @@ struct SettingsPuzzleRendererView: View {
         OrbitDraw.astrolabeRing(&ctx, center: center, radius: radius * 1.12, color: accent.opacity(0.20), ticks: 12)
     }
 
-    // 5. Hush (Volume 0 -> gentle click -> 0): Plucked acoustic string
+    // 5. Hush (Volume 0 -> gentle click -> 0): Stitched lips
     private func drawHush(_ ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, step: Int, volume: Double, time: TimeInterval, progress: Double) {
         let mouth = Ink(ctx:ctx,color:accent).at(center.x,center.y,0,radius/112)
         let gap = 3 + 52*volume

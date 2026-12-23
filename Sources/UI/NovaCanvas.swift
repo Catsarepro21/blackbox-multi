@@ -150,7 +150,7 @@ struct Tableau {
     }
 
     func kite() {
-        let goal = d.at([0,55,0][min(stage,2)], [-72,-74,35][min(stage,2)])
+        let goal = d.at([0,55,0][min(stage,2)], [-72,-74,35][min(stage,2)], stage == 1 ? 0.29 : 0)
         goal.line([0,-37,34,-7,0,45,-34,-7,0,-37],white.opacity(0.38),1)
         let k = d.at(roll*81,-pitch*82,roll*0.42)
         k.thread(0,43,-30 + 12*sin(time*2),65,4,95,dim)
@@ -181,7 +181,11 @@ struct Tableau {
         p.line([-21,0,65,0,-18,10,-23,25],white,1,fill:0.48)
         p.light(64,0,3)
         let x = [-91.0,0,91][min(2,stage)]
-        d.at(x,x * 0.78).line([-11,-14,2,0,-11,14],c.opacity(0.6),3)
+        let gate = d.at(x*0.5,x*0.48)
+        for side in [-1.0,1] {
+            gate.line([side*41,-15,side*41,-31,side*24,-31],white.opacity(0.55),2)
+            gate.line([side*41,15,side*41,31,side*24,31],white.opacity(0.55),2)
+        }
     }
 
     func negative() {
@@ -253,7 +257,7 @@ struct Tableau {
     }
 
     func sand() {
-        let h = d.at(0,0,stage == 0 ? pitch * .pi : 0)
+        let h = d.at(0,0,stage == 0 ? pitch * .pi : (min(0,pitch)*0.85))
         h.line([-62,-96,62,-96,-62,96,62,96,-62,-96],white,2)
         for y in [-105.0,105] { h.line([-74,y,74,y],c,6) }
         let f = stage == 0 ? 0 : phase
@@ -282,12 +286,12 @@ struct Tableau {
 
     func exposure() {
         for x in [-1.0,1] {
-            for y in [-1.0,1] { d.line([x*32,y*61,x*59,y*61,x*59,y*36],white,3) }
+            for y in [-1.0,1] { d.line([x*32,y*61,x*54,y*61,x*54,y*36],white,3) }
         }
-        let x = (cycle-0.45)*294
+        let x = (cycle-0.45)*270
         let y = stage == 0 ? -a.gravityZ*60-60 : 0
         d.at(x,y,time*0.37).rays(8,18,25,dim)
-        d.light(x,y,14,abs(x)<59 ? .white : c)
+        d.light(x,y,14,abs(x)<=54 ? .white : c)
         d.thread(x-18,y,x-45,y+11,x-68,y+6,dim)
     }
 }

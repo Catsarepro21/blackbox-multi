@@ -58,7 +58,6 @@ struct FieldPuzzleRendererView: View {
 
             }
         }
-        .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) { engine.exitPuzzle() })
     }
 
     // MARK: - 9 Solo Field Puzzles

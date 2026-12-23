@@ -56,14 +56,21 @@ extension Tableau {
     }
 
     func conductor() {
-        let wand = d.at(-57,65,stage == 2 ? roll : 0.85-pitch)
-        wand.line([-6,0,0,-151,6,0],c,1.6,fill:0.7)
-        wand.light(0,-151,5,white)
-        for i in 0..<6 {
-            let x = Double(i)*12+39
-            let h = 12 + voice(b)*(48+Double(i)*14)
-            d.box(x,74-h/2,6,h,3,partner,0.5)
+        let angle = stage == 2 ? roll : 0.75-pitch
+        let wand = d.at(-51,75,angle)
+        wand.line([-5,0,0,-118,5,0],c,1.6,fill:0.7)
+        wand.light(0,-118,5,white)
+        let amplitude = voice(b)
+        let x = -51+118*sin(angle)
+        let y = 75-118*cos(angle)
+        let end = 50+13*sin(time*2)
+        for i in 0..<5 {
+            let spread = Double(i-2)*amplitude*18
+            let ribbon = partner.opacity(i == 2 ? 0.92 : 0.32)
+            d.thread(x,y,44+spread,-102-amplitude*26,97,-2,ribbon)
+            d.thread(97,-2,129+spread*0.5,80,end,66,ribbon)
         }
+        d.light(end,66,4+amplitude*18,partner)
     }
 
     func flash() {
