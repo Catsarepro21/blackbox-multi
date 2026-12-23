@@ -36,8 +36,8 @@ struct Observatory: View {
                     .disabled(!engine.canOpenZenith)
                     .accessibilityHint("Solve any 18 stars to unlock the finale")
                     HStack(spacing: 15) {
-                        ledger(false, name: "Orbit", tint: OrbitPalette.celestialCyan)
-                        ledger(true, name: "Nova", tint: OrbitPalette.lunarViolet)
+                        ledger(false, name: "Solo", tint: OrbitPalette.celestialCyan)
+                        ledger(true, name: "Together", tint: OrbitPalette.lunarViolet)
                     }
                     VStack(spacing: 15) {
                         Toggle(isOn: $cues) { Label("Automatic clues", systemImage: "sparkle") }
@@ -60,7 +60,7 @@ struct Observatory: View {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
                 }
             }
-            .alert("Reset both skies?", isPresented: $reset) {
+            .alert("Reset all progress?", isPresented: $reset) {
                 Button("Reset progress", role: .destructive) {
                     engine.resetSolvedProgress()
                     dismiss()
@@ -70,7 +70,7 @@ struct Observatory: View {
             .alert("Orbit", isPresented: $help) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Move your phone or change a setting. Tap ? for a visual clue, then tap again for the solution. Pinch inward to leave.\n\nTap the dots to find an open star. Gold rings mark complete trios. Sparkles switch skies. Solve any 18 stars to reach Zenith.\n\nFor two phones, choose the double orbit on both. Pause audio before volume puzzles.")
+                Text("Move your phone or change a setting. Tap ? for a visual clue, then tap again for the solution. Pinch inward to leave.\n\nTap the dots to find an open star. Gold rings mark complete trios. Solve any 18 stars to reach Zenith.\n\nFor two phones, choose the double orbit on both. Pause audio before volume puzzles.")
             }
         }
         .preferredColorScheme(.dark)
@@ -78,22 +78,18 @@ struct Observatory: View {
         .onChange(of: engine.activePuzzleID) { _, id in if id != nil { dismiss() } }
     }
 
-    private func ledger(_ nova: Bool, name: String, tint: Color) -> some View {
-        VStack(spacing: 10) {
-            Text(name).font(.headline).foregroundStyle(tint)
-            ForEach([false,true], id: \.self) { duo in
-                let ids = Orbit.sky(duo, nova: nova).map(\.id)
-                let count = engine.solvedIDs.intersection(ids).count
-                HStack {
-                    Image(systemName: duo ? "person.2" : "person")
-                    Spacer()
-                    Text("\(count) / \(ids.count)").monospacedDigit()
-                }.font(.footnote)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(duo ? "Together" : "Solo"), \(count) of \(ids.count)")
-                ProgressView(value: Double(count), total: Double(ids.count)).tint(tint)
-            }
-        }.padding(15).background(tint.opacity(0.085), in: RoundedRectangle(cornerRadius: 21))
+    private func ledger(_ duo: Bool, name: String, tint: Color) -> some View {
+        let ids = Orbit.levels(duo).map(\.id)
+        let count = engine.solvedIDs.intersection(ids).count
+        return VStack(spacing: 10) {
+            Label(name, systemImage: duo ? "person.2" : "person")
+                .font(.headline).foregroundStyle(tint).minimumScaleFactor(0.8)
+            Text("\(count) / \(ids.count)").monospacedDigit()
+            ProgressView(value: Double(count), total: Double(ids.count)).tint(tint)
+        }
+        .padding(15).background(tint.opacity(0.085), in: RoundedRectangle(cornerRadius: 21))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(count) of \(ids.count)")
     }
 
     private var seal: some View {

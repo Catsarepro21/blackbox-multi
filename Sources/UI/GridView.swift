@@ -9,30 +9,42 @@ enum Orbit {
     static let soloOrder = [
         "incline", "port", "keystone",
         "sundial", "blackout", "solo-contrast",
+        "kite", "keyhole", "paper-plane",
+        "negative", "spectrum", "afterimage",
         "switch-phase", "switch-hush", "switch-horizon",
         "pendulum", "coin-flip", "gravity-well",
+        "rudder", "return-path", "sunprint",
         "eclipse", "solo-stillness", "heartbeat",
+        "hourglass", "firefly", "exposure",
         "dimmer-sweep", "volume-ladder", "switch-twilight",
+        "fold", "lantern", "umbra",
         "switch-reserve", "reserve", "power-cycle",
         "shutter", "kinetic-jolt", "covert-ops",
+        "breath", "ventriloquist", "thunderhead",
         "switch-scale", "whisper-shout", "echo-clap",
+        "ratchet", "seesaw-key", "silhouette",
         "compass-rose", "horizon-spin", "metronome",
         "solo-polarity", "north-star", "flux-sweep",
+        "umbilical", "snowglobe", "pinhole",
         "anchor", "staircase", "morse-dash"
-    ] + NovaPuzzle.all.filter { $0.mode == .solo }.map(\.id)
+    ]
 
     static let duoOrder = [
         "twins", "bookends", "waltz",
         "right-angle", "mirror", "see-saw",
+        "drawbridge", "scissors", "dock",
+        "telegraph", "conductor", "flashbulb",
         "light-wave", "crossfade", "volume-chorus",
         "domino", "flip-flop", "passing-baton",
         "sync-pulse", "counter-spin", "shutter-duo",
+        "transducer", "parallax", "darkroom",
         "power-handoff", "night-watch", "equivalent-exchange",
         "duet-echo", "crescendo", "blind-and-loud",
         "silent-march", "prism-lock", "equilibrium",
+        "capacitor", "earthquake", "umbrellas",
         "relay", "elevator", "magnetic-bridge",
         "tether", "accord", "orbit"
-    ] + NovaPuzzle.all.filter { $0.mode == .coop }.map(\.id)
+    ]
 
     private static func sortedLevels(_ list: [any CoopPuzzle], _ order: [String]) -> [any CoopPuzzle] {
         let ids = Set(order)
@@ -59,23 +71,14 @@ enum Orbit {
         }
     }
 
-    private static let skies: [Sky] = (0..<4).map { key in
-        let duo = key >= 2
-        let nova = key % 2 == 1
-        return Sky(levels(duo).filter { ($0 is NovaPuzzle) == nova }, duo: duo)
-    }
+    private static let soloMap = Sky(solo, duo: false)
+    private static let sharedMap = Sky(together, duo: true)
 
-    static func layout(_ duo: Bool, nova: Bool) -> Sky {
-        skies[(duo ? 2 : 0) + (nova ? 1 : 0)]
-    }
-
-    static func sky(_ duo: Bool, nova: Bool) -> [any CoopPuzzle] {
-        layout(duo, nova: nova).levels
-    }
+    static func layout(_ duo: Bool) -> Sky { duo ? sharedMap : soloMap }
 
     static func tint(_ puzzle: any CoopPuzzle) -> Color {
         let duo = puzzle.mode == .coop
-        return layout(duo, nova: puzzle is NovaPuzzle).tints[puzzle.id] ?? hues[0]
+        return layout(duo).tints[puzzle.id] ?? hues[0]
     }
 
     static func icon(_ puzzle: any CoopPuzzle) -> String {
@@ -124,12 +127,10 @@ struct GridView: View {
     @State private var didRestoreCamera = false
     @State private var observatory = false
     @AppStorage("orbit.haptics") private var haptics = true
-    @AppStorage("orbit.lastSky") private var lastSky = false
 
     private var duo: Bool { engine.exploringTogether }
     private var linked: Bool { engine.connectionState == .connected }
-    @State private var nova = false
-    private var levels: [any CoopPuzzle] { Orbit.sky(duo, nova: nova) }
+    private var levels: [any CoopPuzzle] { Orbit.levels(duo) }
     private var minZoom: CGFloat { 0.40 }
     private var maxZoom: CGFloat { 1.90 }
 
@@ -156,7 +157,8 @@ struct GridView: View {
         let items = levels
         let offline = duo && !linked && !engine.isSimulatorOverrideEnabled
         let missing = offline ? Set<String>() : Set(items.filter { !engine.canPlay($0) }.map(\.id))
-        return OrbitProgress(ids: items.map(\.id), solvedIDs: engine.solvedIDs, unavailable: missing)
+        return OrbitProgress(ids: items.map(\.id), solvedIDs: engine.solvedIDs, unavailable: missing,
+                             minimumOpen: engine.unlockedFloor(duo: duo))
     }
 
     private func focus(_ index: Int, in graph: ConstellationLayout.MapGraph) {
@@ -171,7 +173,7 @@ struct GridView: View {
 
     var body: some View {
         let path = journey
-        let layout = Orbit.layout(duo, nova: nova)
+        let layout = Orbit.layout(duo)
         let graph = layout.graph
         let levelByID = layout.byID
 
@@ -321,11 +323,7 @@ struct GridView: View {
             }
             .contentShape(Rectangle())
             .onAppear {
-                if initialZoom == nil && initialCameraWorld == nil { nova = lastSky }
                 restoreOrCenterCamera(graph: graph)
-            }
-            .onChange(of: nova) { _, value in
-                if initialZoom == nil && initialCameraWorld == nil { lastSky = value }
             }
             .onChange(of: engine.discoveryIssue) { _, issue in
                 if let issue { notice = issue }
@@ -350,11 +348,10 @@ struct GridView: View {
             }
             .onChange(of: engine.activePuzzleID) { old, id in
                 stopInertia()
-                if let id, let active = engine.activePuzzle {
-                    nova = active is NovaPuzzle
-                    // A partner can start a round on another sky or outside our viewport.
+                if let id {
+                    // A partner can start a round on a star outside our viewport.
                     if transition?.selectedStarID != id,
-                       let node = Orbit.layout(duo, nova: nova).graph.nodes.first(where: { $0.id == id }) {
+                       let node = Orbit.layout(duo).graph.nodes.first(where: { $0.id == id }) {
                         cameraWorld = node.position
                         transition?.beginEntering(puzzleID: id, anchorUnit: CGPoint(x: 0.5, y: 0.5), accent: node.accent)
                         transition?.finishEntering()
@@ -369,11 +366,11 @@ struct GridView: View {
                     }
                 }
             }
-            .onChange(of: (duo ? 2 : 0) + (nova ? 1 : 0)) { _, _ in
+            .onChange(of: duo) { _, _ in
                 stopInertia()
                 pendingReveal = nil
                 didRestoreCamera = false
-                let sky = Orbit.layout(duo, nova: nova).graph
+                let sky = Orbit.layout(duo).graph
                 if let id = engine.activePuzzleID, let star = sky.nodes.first(where: { $0.id == id }) {
                     cameraWorld = star.position
                     didRestoreCamera = true
@@ -808,7 +805,7 @@ struct GridView: View {
         let path = journey
         if !path.allows(level.id, cluster: node.clusterIndex) {
             engine.triggerLockedFeedback()
-            if let next = path.next { focus(next, in: Orbit.layout(duo, nova: nova).graph) }
+            if let next = path.next { focus(next, in: Orbit.layout(duo).graph) }
             return
         }
         if !engine.canPlay(level) {
@@ -839,11 +836,6 @@ struct GridView: View {
         guard !didRestoreCamera else { return }
         didRestoreCamera = true
 
-        if nova {
-            cameraWorld = .zero
-            zoom = 0.78
-            return
-        }
         if let lastID = transition?.lastPlayedPuzzleID,
            let node = graph.nodes.first(where: { $0.id == lastID }) {
             cameraWorld = node.position
@@ -859,7 +851,7 @@ struct GridView: View {
     }
 
     private func persistCamera(overrideTarget: CGPoint? = nil) {
-        guard !nova && initialZoom == nil && initialCameraWorld == nil else { return }
+        guard initialZoom == nil && initialCameraWorld == nil else { return }
         let pt = overrideTarget ?? cameraWorld
         if duo {
             savedDuoX = Double(pt.x)
@@ -903,19 +895,6 @@ struct GridView: View {
             if duo {
                 LinkOrbit(state: engine.connectionState)
             }
-
-            Button {
-                stopInertia()
-                if !nova { persistCamera() }
-                nova.toggle()
-            } label: {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(nova ? OrbitPalette.oledBlack : OrbitPalette.solarAmber)
-                    .frame(width: 40, height: 40)
-                    .background(nova ? OrbitPalette.solarAmber : Color.clear, in: Circle())
-            }
-            .accessibilityLabel(nova ? "Return to original sky" : "Explore Nova puzzles")
 
             Button {
                 toggleOverviewZoom(bounds: graph.worldBounds)

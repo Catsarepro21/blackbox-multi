@@ -2,7 +2,7 @@
 
 An iOS 17+ game with 60 solo and 42 two-phone puzzles. Move your phone or change its settings to bring each signal into range. Keep the signals aligned until the hold bar fills. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
 
-Tap the gold sparkles to switch between the original sky and Nova. Each sky has separate solo and shared progress. Two constellations start open. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
+Solo and Together each have one continuous map. Four constellations start open, including the first two former Nova groups. Existing solves, completed trios and prior unlocks carry over. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
 
 The first three solo stars introduce tilt and banking. The six settings sequences are interleaved with motion and sound puzzles. Solid markers follow your inputs. After 20 seconds a hollow marker demonstrates a direction, after 60 seconds a second symbol appears, and after 120 seconds the optional hint lights up. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Small marks beneath a puzzle track its stages. Use the same 102-level build on both phones. Older builds use a different discovery version.
 

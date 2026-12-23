@@ -6,15 +6,15 @@ final class OrbitProgressTests: XCTestCase {
 
     func testUnlocksAndCrownsFromUniqueSolves() {
         let initial = OrbitProgress(ids: ids, solvedIDs: [])
-        XCTAssertEqual(initial.open, 2)
-        XCTAssertFalse(initial.allows(ids[6], cluster: 2))
+        XCTAssertEqual(initial.open, 4)
+        XCTAssertFalse(initial.allows(ids[12], cluster: 4))
         let first = OrbitProgress(ids: ids, solvedIDs: [ids[0], ids[0], "other-mode"])
-        XCTAssertEqual(first.open, 3)
+        XCTAssertEqual(first.open, 5)
         XCTAssertEqual(first.count, 1)
-        XCTAssertEqual(first.next, 6)
+        XCTAssertEqual(first.next, 12)
         XCTAssertTrue(first.crowns.isEmpty)
         let third = OrbitProgress(ids: ids, solvedIDs: Set(ids.prefix(3)))
-        XCTAssertEqual(third.open, 4)
+        XCTAssertEqual(third.open, 6)
         XCTAssertEqual(third.crowns, [0])
     }
 

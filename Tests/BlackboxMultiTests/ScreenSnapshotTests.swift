@@ -15,7 +15,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
         let player = PuzzleEngine(startHardwareLoop: false)
         let size = CGSize(width: 390, height: 844)
-        let sky = Orbit.layout(false, nova: false)
+        let sky = Orbit.layout(false)
         let star = try XCTUnwrap(sky.graph.nodes.first)
         let puzzle = try XCTUnwrap(sky.byID[star.id])
         let camera = CGPoint(x: star.position.x + 92, y: star.position.y - 96)

@@ -92,6 +92,10 @@ final class PuzzleEngine {
         hapticEngine.playSolveSnap()
     }
 
+    private static let mapKey = "orbit.unifiedMap.v1"
+    private var inheritedGroups = [4, 4]
+    func unlockedFloor(duo: Bool) -> Int { inheritedGroups[duo ? 1 : 0] }
+
     static let solvedIDsKey = "blackbox_multi_solved_ids"
     static let onboardedKey = "blackbox_multi_onboarded"
     static let exitHintShownKey = "blackbox_multi_exit_hint_shown"
@@ -115,6 +119,13 @@ final class PuzzleEngine {
 
         if let saved = userDefaults.stringArray(forKey: Self.solvedIDsKey) {
             self.solvedIDs = Set(saved)
+        }
+        if let groups = userDefaults.array(forKey: Self.mapKey) as? [Int], groups.count == 2 {
+            inheritedGroups = groups
+        } else {
+            let saved = self.solvedIDs
+            inheritedGroups = [false, true].map { OrbitProgress.inheritedOpen(duo: $0, saved: saved) }
+            userDefaults.set(inheritedGroups, forKey: Self.mapKey)
         }
         self.zenithComplete = userDefaults.bool(forKey: Self.zenithKey)
         self.isOnboarded = userDefaults.bool(forKey: Self.onboardedKey)
@@ -586,6 +597,8 @@ final class PuzzleEngine {
 
     func resetSolvedProgress() {
         if activePuzzle != nil { exitPuzzle() }
+        inheritedGroups = [4, 4]
+        userDefaults.set(inheritedGroups, forKey: Self.mapKey)
         solvedIDs.removeAll()
         zenithComplete = false
         userDefaults.removeObject(forKey: Self.zenithKey)

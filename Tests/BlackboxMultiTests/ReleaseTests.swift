@@ -43,15 +43,13 @@ final class ReleaseTests: XCTestCase {
     func testEveryLiveMapMatchesItsRegistryAndHasReachableStars() {
         var seen = Set<String>()
         for duo in [false,true] {
-            for nova in [false,true] {
-                let sky = Orbit.layout(duo, nova: nova)
-                XCTAssertEqual(sky.levels.map(\.id), sky.graph.nodes.map(\.id))
-                for node in sky.graph.nodes {
-                    XCTAssertTrue(seen.insert(node.id).inserted)
-                    XCTAssertTrue(sky.graph.worldBounds.contains(node.position))
-                    XCTAssertNotNil(sky.byID[node.id])
-                    XCTAssertEqual(sky.tints[node.id], node.accent)
-                }
+            let sky = Orbit.layout(duo)
+            XCTAssertEqual(sky.levels.map(\.id), sky.graph.nodes.map(\.id))
+            for node in sky.graph.nodes {
+                XCTAssertTrue(seen.insert(node.id).inserted)
+                XCTAssertTrue(sky.graph.worldBounds.contains(node.position))
+                XCTAssertNotNil(sky.byID[node.id])
+                XCTAssertEqual(sky.tints[node.id], node.accent)
             }
         }
         XCTAssertEqual(seen, Set(PuzzleRegistry.all.map(\.id)))

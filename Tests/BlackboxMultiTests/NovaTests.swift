@@ -138,20 +138,39 @@ final class NovaTests: XCTestCase {
         }
     }
 
-    func testProgressAcrossIndependentSkies() throws {
-        for duo in [false,true] {
-            let original = Orbit.sky(duo, nova: false).map(\.id)
-            let nova = Orbit.sky(duo, nova: true).map(\.id)
-            XCTAssertEqual(original.count, duo ? 30 : 36)
+    func testCombinedProgressKeepsBothSetsOfTrios() {
+        for duo in [false, true] {
+            let sky = Orbit.layout(duo)
+            let ids = sky.levels.map(\.id)
+            XCTAssertEqual(ids.count, duo ? 42 : 60)
+            let nova = sky.levels.filter { $0 is NovaPuzzle }.map(\.id)
             XCTAssertEqual(nova.count, duo ? 12 : 24)
-            var solved = Set(original)
-            XCTAssertEqual(OrbitProgress(ids: nova, solvedIDs: solved).open, 2)
-            for _ in nova {
-                let path = OrbitProgress(ids: nova, solvedIDs: solved)
-                let index = try XCTUnwrap(path.next)
-                XCTAssertTrue(solved.insert(nova[index]).inserted)
-            }
-            XCTAssertEqual(OrbitProgress(ids: nova, solvedIDs: solved).crowns.count, nova.count / 3)
+            XCTAssertEqual(Array(ids[6..<12]), Array(nova.prefix(6)))
+            let won = Set(ids.prefix(3) + nova.prefix(3))
+            let path = OrbitProgress(ids: ids, solvedIDs: won)
+            XCTAssertEqual(path.count, 6)
+            XCTAssertEqual(path.crowns, [0, 2])
+            XCTAssertEqual(path.open, 7)
         }
+    }
+
+    @MainActor
+    func testUpgradePreservesOpenGroupsAcrossRestartsAndReset() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let saved = ["kite", "keyhole", "paper-plane", "twins"]
+        defaults.set(saved, forKey: PuzzleEngine.solvedIDsKey)
+        for _ in 0..<2 {
+            let game = PuzzleEngine(userDefaults: defaults, startHardwareLoop: false)
+            XCTAssertEqual(game.solvedIDs, Set(saved))
+            XCTAssertEqual(game.unlockedFloor(duo: false), 9)
+            XCTAssertEqual(game.unlockedFloor(duo: true), 5)
+        }
+        PuzzleEngine(userDefaults: defaults, startHardwareLoop: false).resetSolvedProgress()
+        let reset = PuzzleEngine(userDefaults: defaults, startHardwareLoop: false)
+        XCTAssertEqual(reset.unlockedFloor(duo: false), 4)
+        XCTAssertEqual(reset.unlockedFloor(duo: true), 4)
+        XCTAssertTrue(reset.solvedIDs.isEmpty)
     }
 }
