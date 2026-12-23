@@ -32,10 +32,11 @@ struct OrbitProgress: Equatable {
 
     // Map both old unlock frontiers onto the new order without granting solves.
     static func inheritedOpen(duo: Bool, saved: Set<String>) -> Int {
+        let novaIDs = Set(NovaPuzzle.all.map(\.id))
         let items = Orbit.levels(duo).filter { !($0 is MetaPuzzle) }
         var floor = 4
         for legacyNova in [false, true] {
-            let group = items.enumerated().filter { ($0.element is NovaPuzzle) == legacyNova }
+            let group = items.enumerated().filter { novaIDs.contains($0.element.id) == legacyNova }
             let count = group.filter { saved.contains($0.element.id) }.count
             let previous = 2 + (count + 1) / 2
             if let last = group.prefix(previous * 3).last {

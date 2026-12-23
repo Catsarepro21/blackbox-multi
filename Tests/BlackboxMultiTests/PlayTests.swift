@@ -19,7 +19,7 @@ final class PlayTests: XCTestCase {
     }
 
     private func play(_ id: String, _ samples: [TelemetryPacket]) throws -> [Bool] {
-        let puzzle = try XCTUnwrap(PuzzleRegistry.puzzle(for: id))
+        let puzzle = try XCTUnwrap(FieldPuzzle.levels.first { $0.id == id })
         var state = PuzzleSessionState()
         return samples.map { a in
             puzzle.step(alpha: a, beta: a, uwb: .empty, deltaTime: 0.1, state: &state).isConditionMet

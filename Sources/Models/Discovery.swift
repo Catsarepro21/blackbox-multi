@@ -93,6 +93,10 @@ struct DiscoveryInput {
     }
 
     func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
+        if let outside = puzzle as? OutsidePuzzle {
+            let icon = UIImage(systemName:outside.glyph) == nil ? "sparkle" : outside.glyph
+            return [Cue(icon, outside.action, state.phase, 1...1)]
+        }
         if let meta = puzzle as? MetaPuzzle {
             return [Cue(meta.glyph, meta.action, 0, 1...1)]
         }

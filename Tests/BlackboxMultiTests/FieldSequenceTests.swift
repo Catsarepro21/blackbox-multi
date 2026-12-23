@@ -5,7 +5,7 @@ final class FieldSequenceTests: XCTestCase {
     typealias T = TelemetryPacket
 
     private func run(_ id: String, _ steps: [(T,T,Int)]) throws -> PuzzleEvaluation {
-        let level = try XCTUnwrap(PuzzleRegistry.puzzle(for: id))
+        let level = try XCTUnwrap(FieldPuzzle.levels.first { $0.id == id })
         var s = PuzzleSessionState()
         var result = PuzzleEvaluation.unmet
         for (a,b,n) in steps {

@@ -148,6 +148,27 @@ final class PuzzleEngine {
 
     // MARK: - Pairing & Lifecycle
 
+    var outside = OutsideRun()
+    var skyMemory = SkyMemory()
+
+    func outsideScene(_ phase: ScenePhase) {
+        guard let puzzle = activePuzzle as? OutsidePuzzle, puzzle.mode == .solo, !isSolved else { return }
+        if puzzle.id == "afterimage" {
+            outside.revealed = phase != .active
+            if outside.revealed { outside.seen = true }
+        }
+        guard startHardwareLoop else { return }
+        if phase != .active {
+            stopLoop()
+            sensorHub.deactivateAll()
+        } else if loopTask == nil {
+            var inputs = puzzle.requiredCapabilities
+            if needsMicrophone { inputs.remove(.microphone) }
+            sensorHub.activate(inputs)
+            startEvaluationLoop()
+        }
+    }
+
     var metaRun = MetaRun(round: UUID())
 
     func metaPhase(_ phase: ScenePhase, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -329,6 +350,11 @@ final class PuzzleEngine {
         guidanceBonus = 0
         pendingTouch = nil
         roundID = round
+        outside = OutsideRun()
+        if puzzle.mode == .solo {
+            outside.done = skyMemory.visit(id)
+            if id == "keystone" { outside.done = skyMemory.foundSeal }
+        }
         if puzzle is MetaPuzzle { metaRun = MetaRun(round: round) }
         lastRemoteTime = 0
         lastSyncTime = 0
@@ -428,6 +454,10 @@ final class PuzzleEngine {
             if startHardwareLoop && !isSimulatorOverrideEnabled && puzzle.requiredCapabilities.contains(.microphone)
                 && !sensorHub.microphoneReady { return }
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            if puzzle is OutsidePuzzle {
+                outside.advance(puzzle.id,soloTelemetry,dt:min(0.15,deltaTime))
+                soloTelemetry.localGesture = outside.done
+            }
             if puzzle is MetaPuzzle { soloTelemetry.localGesture = metaRun.result == .complete }
             if let event = pendingTouch {
                 pendingTouch = nil
@@ -473,7 +503,12 @@ final class PuzzleEngine {
             localTelemetry.roundID = roundID
             localTelemetry.timestamp = ProcessInfo.processInfo.systemUptime
             if let activePuzzle {
-                multipeer.sendTelemetry(localTelemetry.shared(for: activePuzzle.requiredCapabilities(for: localRole)))
+                var packet = localTelemetry.shared(for: activePuzzle.requiredCapabilities(for: localRole))
+                if activePuzzle is OutsidePuzzle {
+                    localTelemetry.playControl = outside.choice
+                    packet.playControl = outside.choice
+                }
+                multipeer.sendTelemetry(packet)
             }
             waitingForPeer = !isSimulatorOverrideEnabled && (!localTelemetry.inputReady || !remoteTelemetry.inputReady || lastRemoteTime == 0 ||
                 ProcessInfo.processInfo.systemUptime - lastRemoteTime > 0.65)
@@ -486,6 +521,10 @@ final class PuzzleEngine {
         guard isSimulatorOverrideEnabled || connectionState == .connected else { return }
         if waitingForPeer && !isSolved {
             if activePuzzle is FieldPuzzle || activePuzzle is NovaPuzzle { sessionState.stageElapsed = 0 }
+            if activePuzzle is OutsidePuzzle {
+                sessionState = PuzzleSessionState(stageCount: activePuzzle?.stageCount ?? 1)
+                outside.choice = 0
+            }
             holdTimer.reset()
             progress = 0
             closeness = 0
@@ -548,6 +587,7 @@ final class PuzzleEngine {
 
         if !wasSolved && stepResult.isSolved {
             finishCapture()
+            if puzzle.id == "keyhole" { skyMemory.foundSeal = true }
             solvedIDs.insert(puzzle.id)
             persistSolvedIDs()
             hapticEngine.playSolveSnap()
@@ -642,6 +682,7 @@ final class PuzzleEngine {
         if activePuzzle != nil { exitPuzzle() }
         inheritedGroups = [4, 4]
         userDefaults.set(inheritedGroups, forKey: Self.mapKey)
+        skyMemory = SkyMemory()
         solvedIDs.removeAll()
         zenithComplete = false
         userDefaults.removeObject(forKey: Self.zenithKey)

@@ -45,6 +45,8 @@ final class AtlasTests: XCTestCase {
         let engine = PuzzleEngine(userDefaults: defaults, supportsUWB: false, startHardwareLoop: false)
         engine.applySimulatorOverride(enabled: true, alpha: TelemetryPacket(pitch: 0.8))
         engine.enterPuzzle("incline")
+        engine.outside.latched = true
+        engine.outside.mark = 0.276
         engine.tick(deltaTime: 1.3)
         XCTAssertTrue(engine.isSolved)
         engine.exitPuzzle()

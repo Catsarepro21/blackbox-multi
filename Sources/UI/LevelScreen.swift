@@ -32,6 +32,7 @@ struct LevelScreen: View {
                 // Minimalist floating top bar
                 HStack {
                     Button {
+                        if puzzle.id == "power-cycle" && !engine.isSolved { engine.skyMemory.exits += 1 }
                         leave()
                     } label: {
                         Image(systemName: "xmark")
@@ -55,6 +56,10 @@ struct LevelScreen: View {
                     Spacer()
 
                     Button {
+                        if puzzle.id == "pendulum" {
+                            let x = sin(engine.outside.time * 2)
+                            if abs(x) > 0.65 { engine.outside.mark = x; engine.outside.latched = true }
+                        }
                         if guided { showHint = true }
                         else { guided = true }
                     } label: {
@@ -75,7 +80,13 @@ struct LevelScreen: View {
                 // Purpose-built puzzle artwork (full visual prominence)
                 ZStack {
                     Group {
-                        if let meta = puzzle as? MetaPuzzle {
+                        if let outside = puzzle as? OutsidePuzzle {
+                            if outside.mode == .solo {
+                                OutsideCanvas(engine:engine,puzzle:outside,tint:tint)
+                            } else {
+                                PairCanvas(engine:engine,puzzle:outside,tint:tint)
+                            }
+                        } else if let meta = puzzle as? MetaPuzzle {
                             MetaCanvas(engine: engine, puzzle: meta, tint: tint)
                         } else if let nova = puzzle as? NovaPuzzle {
                             if nova.handsOn {
@@ -199,6 +210,7 @@ struct LevelScreen: View {
     }
 
     private func sampleAppearance() {
+        if puzzle.id == "blackout" { engine.outside.dark = scheme == .dark }
         if puzzle is SettingsPuzzle {
             engine.appearanceSample = (scheme == .dark, type)
         }

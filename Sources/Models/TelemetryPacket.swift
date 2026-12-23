@@ -2,6 +2,8 @@ import Foundation
 
 struct TelemetryPacket: Codable, Equatable, Sendable {
     // Set only on the temporary solo evaluation sample.
+    // A small, level-specific co-op control. Only added after sensor filtering.
+    var playControl: Int? = nil
     var localGesture: Bool? = nil
     var inputReady = true
     var settingsStep: Int = 0

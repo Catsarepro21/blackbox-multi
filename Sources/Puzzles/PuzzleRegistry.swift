@@ -1,7 +1,7 @@
 import Foundation
 
 enum PuzzleRegistry {
-    static let all: [any CoopPuzzle] = [
+    static let originals: [any CoopPuzzle] = [
         // 2-Player Co-Op Levels (3 original)
         TetherPuzzle(),
         EquivalentExchangePuzzle(),
@@ -17,6 +17,11 @@ enum PuzzleRegistry {
     + KineticCoopPuzzle.all.map { $0 as any CoopPuzzle }
     + NovaPuzzle.all.map { $0 as any CoopPuzzle }
     + MetaPuzzle.allCases.map { $0 as any CoopPuzzle }
+
+    static let all: [any CoopPuzzle] = originals.map { puzzle -> any CoopPuzzle in
+        if let outside = OutsidePuzzle.index[puzzle.id] { return outside }
+        return puzzle
+    }
 
     static var coopPuzzles: [any CoopPuzzle] {
         all.filter { $0.mode == .coop }

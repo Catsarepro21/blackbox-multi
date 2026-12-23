@@ -1,0 +1,233 @@
+import SwiftUI
+
+struct OutsideCanvas: View {
+    let engine: PuzzleEngine
+    let puzzle: OutsidePuzzle
+    let tint: Color
+    @State private var answer = ""
+    @State private var weekday = 1
+    @State private var day = 1
+    @State var scale = 1.0
+    @State var finger: CGPoint?
+    @State var ink = [CGPoint]()
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @AppStorage("orbit.autoCues") var autoCues = true
+    var id: String { puzzle.id }
+    var run: OutsideRun { engine.outside }
+
+    var body: some View {
+        Group {
+            switch id {
+            case "shutter","solo-contrast","spectrum": PrintView(engine:engine,id:id)
+            case "fold": LetterView(engine:engine)
+            case "switch-hush","whisper-shout","volume-ladder": keyboard
+            case "sunprint": calendar
+            case "afterimage","silhouette": secret
+            case "dimmer-sweep":
+                ZStack {
+                    Image(systemName:"sun.max").font(.system(size:96,weight:.thin))
+                    RoundedRectangle(cornerRadius:28).fill(.thinMaterial).frame(width:196,height:170)
+                    Image(systemName:"square.on.square").font(.largeTitle)
+                }
+                .onAppear { engine.outside.switchOn = opaque }
+                .onChange(of:opaque) { _, new in
+                    if !new { engine.outside.switchOn = false }
+                    if new && !run.switchOn { engine.outside.done = true }
+                }
+            default: plate
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(tint)
+        .sensoryFeedback(.error,trigger:run.wrong) { _, wrong in wrong }
+    }
+
+    private var keyboard: some View {
+        VStack(spacing:22) {
+            if id == "volume-ladder" {
+                HStack(alignment:.bottom,spacing:6) {
+                    ForEach(0..<7,id:\.self) { i in
+                        RoundedRectangle(cornerRadius:3).fill(i < answer.count ? tint : tint.opacity(0.25))
+                            .frame(width:18,height:CGFloat(18+i*10))
+                    }
+                }
+                Text("C  ·  ·  ·  ·  ·  ·").font(.system(.body,design:.monospaced))
+            } else if id == "whisper-shout" {
+                Text(run.step == 0 ? "orbit" : "ORBIT").font(.system(size:run.step == 0 ? 17 : 39,weight:.thin))
+            } else { Image(systemName:"speaker.slash").font(.largeTitle) }
+            TextField("…",text:$answer)
+                .textFieldStyle(.plain).multilineTextAlignment(.center)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .frame(width:186,height:52).background(.white.opacity(0.09),in:Capsule())
+                .overlay { if run.wrong { Capsule().stroke(.orange) } }
+                .onSubmit { engine.outside.type(answer,in:id); answer = "" }
+                .onChange(of:answer) { _, text in
+                    if text.count > 12 { answer = String(text.prefix(12)) }
+                    if id == "switch-hush" && text == "🔇" { engine.outside.done = true }
+                }
+        }
+    }
+
+    private var calendar: some View {
+        let days = Calendar.current.shortWeekdaySymbols
+        return VStack {
+            Button {
+                let d = Date()
+                let cal = Calendar.current
+                engine.outside.done = weekday == cal.component(.weekday,from:d) && day == cal.component(.day,from:d)
+                engine.outside.wrong = !engine.outside.done
+            } label: { Image(systemName:"sun.max").font(.system(size:70,weight:.thin)).padding() }
+            HStack {
+                Picker("Weekday",selection:$weekday) {
+                    ForEach(1...7,id:\.self) { i in Text(days[i-1]).tag(i) }
+                }
+                Picker("Day",selection:$day) {
+                    ForEach(1...31,id:\.self) { i in Text(String(i)).tag(i) }
+                }
+            }.pickerStyle(.wheel).frame(width:238,height:154).clipped().environment(\.colorScheme,.dark)
+        }
+    }
+
+    private static let signs = ["drop","flame","bolt","leaf"]
+    private func rosette(_ count: Int) -> some View {
+        Canvas { ctx,size in
+            let d = Ink(ctx:ctx,color:tint).at(size.width/2,size.height/2)
+            d.oval(0,0,4,4)
+            for i in 0..<count {
+                d.at(0,0,Double(i)*2*Double.pi/Double(count)).oval(0,-15,4,4)
+            }
+        }.frame(width:52,height:52)
+    }
+    private var secret: some View {
+        VStack(spacing:36) {
+            if id == "afterimage" {
+                Image(systemName:run.revealed ? Self.signs[run.shape] : "eye.slash")
+                    .font(.system(size:74,weight:.ultraLight)).frame(height:112)
+                    .onLongPressGesture(minimumDuration:0.75) {
+                        engine.outside.seen = true
+                        engine.outside.revealed = true
+                    }
+            } else {
+                Image(systemName:"square.dashed").font(.system(size:86,weight:.thin))
+                    .overlay(alignment:.topTrailing) { Image(systemName:"arrow.up.right").offset(x:18,y:-18) }
+            }
+            HStack(spacing:6) {
+                ForEach(0..<4,id:\.self) { i in
+                    Button {
+                        let match = id == "afterimage" ? run.seen && i == run.shape : engine.skyMemory.observatory && i == 2
+                        engine.outside.done = match
+                        engine.outside.wrong = !match
+                    } label: {
+                        if id == "afterimage" {
+                            Image(systemName:Self.signs[i]).font(.title).frame(width:52,height:52)
+                        } else { rosette(i+4) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var plate: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let unit = max(0.01,min(size.width,size.height)/320)
+            let local: (CGPoint) -> CGPoint = { p in
+                CGPoint(x:(p.x-size.width/2)/unit,y:(p.y-size.height/2)/unit)
+            }
+            let r = run
+            let sample = engine.visualLocal
+            Canvas { ctx,_ in
+                let d = Ink(ctx:ctx,color:tint).at(size.width/2,size.height/2,0,unit)
+                draw(d,r,sample)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:0).onChanged { v in
+                guard !engine.isSolved else { return }
+                let p = local(v.location)
+                if finger == nil { start(p) }
+                finger = p
+                if id == "kinetic-jolt" {
+                    if ink.count < 360 { ink.append(p) }
+                    if hypot(v.translation.width,v.translation.height)>48 { engine.outside.latched = true }
+                }
+            }.onEnded { v in
+                guard !engine.isSolved else { return }
+                finish(local(v.startLocation), local(v.location),v.location,size)
+                finger = nil
+            })
+            .simultaneousGesture(MagnifyGesture().onChanged { v in
+                if id == "umbra" || id == "pinhole" { scale = min(3,max(0.1,v.magnification)) }
+            }.onEnded { v in
+                if id == "umbra" { engine.outside.done = (0.36...0.50).contains(v.magnification) }
+                if id == "pinhole" && v.magnification > 1.65 { engine.outside.seen = true }
+                scale = 1
+            })
+            .overlay {
+                if id == "pinhole" && scale > 1.65 {
+                    Text(String(r.number)).font(.largeTitle).allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    private func start(_ p: CGPoint) {
+        switch id {
+        case "keyhole": engine.outside.pressed = hypot(p.x,p.y)<65
+        case "firefly":
+            let bug = fly(run)
+            engine.outside.pressed = hypot(p.x-bug.x,p.y-bug.y)>38
+            engine.outside.mark = run.time
+        case "solo-stillness":
+            engine.outside.latched = true
+            engine.outside.mark = run.time
+        default: break
+        }
+    }
+
+    private func finish(_ a: CGPoint,_ b: CGPoint,_ point: CGPoint,_ size: CGSize) {
+        let dx = b.x-a.x
+        switch id {
+        case "keyhole": engine.outside.pressed = false
+        case "paper-plane":
+            if run.step == 0 && dx > 70 && point.x > size.width-32 { engine.outside.step = 1 }
+            else if run.step == 1 && a.x < -97 && abs(a.y)<58 { engine.outside.done = true }
+        case "sundial":
+            let angle = atan2(b.x,-b.y)
+            let hour = Calendar.current.component(.hour,from:Date())%12
+            let goal = Double(hour)*Double.pi/6
+            engine.outside.value = angle
+            engine.outside.latched = true
+            engine.outside.done = hypot(b.x,b.y)>68 && cos(angle-goal)>0.97
+        case "incline":
+            engine.outside.mark = engine.visualLocal.pitch
+            engine.outside.latched = true
+        case "port":
+            engine.outside.done = hypot(a.x,a.y)<48 && point.x < 68 && point.y < 8 && point.y > -80
+        case "pendulum":
+            let x = sin(run.time*2)
+            engine.outside.done = run.latched && x*run.mark < -0.45 && hypot(b.x-100*x,b.y-42)<55
+        case "coin-flip": engine.outside.choice = b.x<0 ? 1 : 2; engine.outside.step = 0
+        case "gravity-well": engine.outside.done = abs(a.y)<70 && point.y>size.height-24 && b.y-a.y>96
+        case "switch-twilight": engine.outside.done = run.revealed && hypot(b.x,b.y)<70
+        case "covert-ops": engine.outside.done = !autoCues
+        case "seesaw-key":
+            let value = min(1,max(0,(b.x+110)/220))
+            engine.outside.value = value
+            engine.outside.done = abs(value-Double(engine.visualLocal.batteryLevel))<0.05 && abs(dx)>5
+        case "metronome": engine.outside.strike(at:ProcessInfo.processInfo.systemUptime)
+        case "pinhole":
+            if run.seen && hypot(b.x,b.y)<48 {
+                engine.outside.step = (run.step+1)%(run.number+1)
+                engine.outside.done = run.step == run.number
+            }
+        case "firefly":
+            engine.outside.done = run.pressed && run.value >= 1
+            engine.outside.pressed = false
+            engine.outside.value = 0
+        default: break
+        }
+    }
+    func fly(_ r: OutsideRun) -> CGPoint {
+        CGPoint(x:94*cos(r.time*1.6),y:74*sin(r.time*2.1))
+    }
+}

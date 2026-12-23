@@ -1,0 +1,133 @@
+import SwiftUI
+
+extension PairCanvas {
+    func draw(_ d: Ink,_ s: PuzzleSessionState,_ a: TelemetryPacket,_ b: TelemetryPacket) {
+        let x = Double(host ? mine : other)
+        let y = Double(host ? other : mine)
+        let faint = tint.opacity(0.25)
+        let partner = Color.orange
+        let i = s.stage
+        switch id {
+        case "drawbridge":
+            for side in [-1.0,1] {
+                let pivot = d.at(side*99,0,(x == 1 ? 0.0 : side*1.04))
+                pivot.line([0,0,-side*99,0],nil,6)
+                d.line([side*99,0,side*99,79],faint,5)
+            }
+            if host { d.at(0,86,x).rays(8,8,30,.white,4) }
+            else {
+                let ship = d.at(-112+min(100,y)*2.24,-17)
+                ship.line([-28,-8,28,-8,15,12,-19,12],partner,2,fill:0.48)
+                ship.line([0,-8,0,-48,18,-17,0,-17],partner)
+            }
+        case "scissors":
+            for j in 0..<12 {
+                let offset = Double(j)*20-110
+                d.line([offset,host ? -offset : offset,offset+10,host ? -offset-10 : offset+10],faint,3)
+            }
+            let blade = d.at(finger?.x ?? -80,finger?.y ?? (host ? 80 : -80),host ? -0.79 : 0.79)
+            for side in [-1.0,1] {
+                blade.oval(-25,side*11,11,11)
+                blade.line([-14,side*9,38,-side*12],nil,3)
+            }
+        case "dock":
+            d.box(0,0,78,98,14,faint)
+            d.line([-145,0,145,0],faint)
+            if (i == 0) == host {
+                let jet = d.at(finger?.x ?? (host ? 0 : -124),0)
+                jet.line([-24,-17,24,0,-24,17,-13,0],nil,2,fill:0.4)
+                jet.light(-12,0,5)
+            }
+        case "conductor":
+            d.at(0,62,x-0.6).line([0,0,0,-157],nil,4)
+            d.light(0,62,9)
+            d.oval(0,62,34+32*s.phase,34+32*s.phase,partner)
+        case "crossfade":
+            let n = host ? x : y
+            let goal = host ? 8-key.phase : key.phase
+            d.oval(0,-28,66,66,faint)
+            d.light(0,-28,56)
+            d.oval(n*14,-28,56,56,.black,1)
+            for j in 1...7 { d.light(Double(j)*30-120,87,j == goal ? 6 : 2,j == goal ? partner : tint) }
+            d.oval(n*30-120,87,13,13,.white)
+        case "domino":
+            for j in 0...4 {
+                let tilt = i == 2 || (host && j == 0 && i == 0) ? -1.2 : 0
+                d.at(Double(j)*47-105,48,tilt).box(0,-44,18,88,4,j == 4 ? partner : tint,0.3)
+            }
+        case "sync-pulse":
+            let side = host ? -1.0 : 1
+            let heart = d.at(0,0,0,0.8+s.phase*0.25)
+            heart.thread(0,-47,side*60,-115,side*94,-49,nil,4)
+            heart.thread(side*94,-49,side*130,-5,0,89,nil,4)
+            if mine == 1 { heart.light(side*50,-8,17) }
+            if other == 1 { heart.light(-side*50,-8,12,partner) }
+        case "counter-spin":
+            let ring = d.at(0,0,Double(mine)*0.06283*(host ? 1 : -1))
+            ring.rays(16,79,98,nil,8)
+            ring.oval(0,0,74,74)
+            ring.light(0,-96,8)
+            ring.line([0,-96,host ? 18 : -18,-96],.white,4)
+            d.at(0,0,Double(other)*0.06283).rays(9,26,43,partner,5)
+        case "darkroom":
+            for j in 0...5 {
+                let f = d.at(0,0,Double(j)*Double.pi/3)
+                f.line([0,-91,77,-46,0,-y*32],nil,1.7,fill:0.16)
+            }
+            if i>0 { d.light(0,0,31,.white) }
+        case "power-handoff":
+            let plug = host ? a.isCharging : b.isCharging
+            let cable = d.at(0,plug ? 0 : 39)
+            cable.line([0,110,0,24],nil,5)
+            cable.box(0,12,48,25,4,nil,0.4)
+            for sign in [-1.0,1] { cable.line([sign*11,0,sign*11,-17],.white,4) }
+            d.box(0,-43,74,78,14)
+            d.light(0,-44,plug ? 17 : 4,i == 1 ? partner : tint)
+        case "duet-echo":
+            for j in 0..<3 {
+                let radius = Double(j)*31+24
+                d.oval(0,0,radius,radius,j*2<i ? tint : faint,j*2<i ? 0.15 : 0)
+            }
+            d.light(0,0,i%2 == 1 ? 15 : 5,partner)
+        case "equilibrium":
+            d.line([0,-135,0,135],faint)
+            d.line([-136,0,136,0],faint)
+            if other>0 { d.oval(135-Double(other/100)*3,Double(other%100)*3-135,17,17,partner) }
+            if let finger { d.light(finger.x,finger.y,10) }
+        case "capacitor":
+            for j in 0...3 {
+                let offset = Double(j)*46-69
+                d.box(offset,0,24,147,9,j%2 == 0 ? tint : partner,0)
+                let h = 140*(i>j ? 1.0 : (i == j ? s.phase : 0))
+                if h>0 { d.box(offset,70-h/2,18,h,7,nil,0.6) }
+            }
+        case "earthquake":
+            let shake = min(1,(host ? a : b).userAccelerationMagnitude*14)
+            for j in -2...2 {
+                let y = Double(j)*33
+                d.line([-120,y,-15,y-8,0,y+7,114,y-47*shake],nil,3)
+            }
+            d.light(0,0,4+18*shake)
+        case "relay":
+            for j in 0...3 {
+                let f = d.at(Double(j)*66-99,0,Double(key.arrow(j)-1)*Double.pi/2)
+                if (j%2 == 0) == host {
+                    f.line([0,22,0,-22,-14,-7,0,-22,14,-7],i == j ? .white : tint,3)
+                } else { f.oval(0,0,20,20,i == j ? partner : faint) }
+                if i>j { f.light(0,0,5) }
+            }
+        case "waltz":
+            let lead = (i%2 == 0) == host
+            d.oval(0,0,85,85,lead ? tint : faint)
+            d.light(s.phase*240-120,0,lead ? 18 : 6,lead ? tint : partner)
+        case "flashbulb":
+            d.light(0,54,x == 1 ? 30 : 10)
+            for j in 0...2 {
+                let bit = 4 >> j
+                let lit = x == 1 && (key.pattern & bit) != 0
+                d.box(Double(j-1)*60,-50,34,73,17,lit ? .white : faint,lit ? 1 : 0)
+            }
+        default: break
+        }
+    }
+}

@@ -278,6 +278,7 @@ struct GridView: View {
                                                     oldZoom: zoom, newZoom: next)
                     cameraWorld = hardClamp(center, bounds: graph.worldBounds)
                     zoom = next
+                    if !duo { engine.skyMemory.magnify(next) }
                 }, finish: { speed in
                     let scale = max(1, hypot(speed.x, speed.y) / 1350) * zoom
                     velocity = CGSize(width: -speed.x / scale, height: -speed.y / scale)
@@ -304,6 +305,7 @@ struct GridView: View {
 
                 VStack {
                     OrbitTrail(progress: path, duo: duo) {
+                        if !duo && engine.skyMemory.trail.last == "north-star" { engine.skyMemory.followed = true }
                         focus(path.next ?? 0, in: graph)
                     }
                     Spacer()
@@ -314,6 +316,7 @@ struct GridView: View {
                         Spacer()
                         Button {
                             stopInertia()
+                            engine.skyMemory.observatory = true
                             observatory = true
                         } label: {
                             Image(systemName: engine.zenithComplete ? "crown.fill" : "circle.hexagongrid")
@@ -809,6 +812,7 @@ struct GridView: View {
 
         guard engine.activePuzzleID == nil else { return }
         transition?.beginEntering(puzzleID: level.id, anchorUnit: anchorUnit, accent: node.accent)
+        if !duo { engine.skyMemory.zoom = zoom }
         engine.chooseStar(level.id)
     }
 

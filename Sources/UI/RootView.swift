@@ -59,18 +59,19 @@ struct RootView: View {
                         .zIndex(2)
                         .simultaneousGesture(MagnifyGesture()
                             .updating($pinch) { value, state, _ in
+                                guard puzzle.id != "umbra" else { return }
                                 state = OrbitExit.pinch(value.magnification)
                             }
                             .onEnded { value in
-                                if value.magnification < 0.72 && engine.activePuzzleID == puzzle.id { engine.exitPuzzle() }
+                                if puzzle.id != "umbra" && value.magnification < 0.72 && engine.activePuzzleID == puzzle.id { engine.exitPuzzle() }
                             })
                         .simultaneousGesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
                             .updating($pull) { value, state, _ in
-                                guard (puzzle as? NovaPuzzle)?.handsOn != true else { return }
+                                guard !(puzzle is OutsidePuzzle), (puzzle as? NovaPuzzle)?.handsOn != true else { return }
                                 state = OrbitExit.pull(startX: value.startLocation.x, translation: value.translation)
                             }
                             .onEnded { value in
-                                guard (puzzle as? NovaPuzzle)?.handsOn != true else { return }
+                                guard !(puzzle is OutsidePuzzle), (puzzle as? NovaPuzzle)?.handsOn != true else { return }
                                 if OrbitExit.pull(startX: value.startLocation.x, translation: value.translation) > 1,
                                    engine.activePuzzleID == puzzle.id { engine.exitPuzzle() }
                             })
@@ -101,7 +102,9 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if engine.activePuzzle is MetaPuzzle {
+            if let outside = engine.activePuzzle as? OutsidePuzzle, outside.mode == .solo {
+                engine.outsideScene(phase)
+            } else if engine.activePuzzle is MetaPuzzle {
                 engine.metaPhase(phase)
             } else if engine.activePuzzle is SettingsPuzzle {
                 engine.suspendSettings(phase != .active)

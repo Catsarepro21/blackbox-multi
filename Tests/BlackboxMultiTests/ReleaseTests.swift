@@ -32,7 +32,7 @@ final class ReleaseTests: XCTestCase {
     func testFieldSensorRoles() throws {
         let night = try XCTUnwrap(PuzzleRegistry.puzzle(for: "night-watch"))
         XCTAssertEqual(night.requiredCapabilities(for: .alpha), .proximity)
-        XCTAssertEqual(night.requiredCapabilities(for: .beta), [.screenAndVolume,.batteryAndPower])
+        XCTAssertEqual(night.requiredCapabilities(for: .beta), [])
         for puzzle in PuzzleRegistry.coopPuzzles {
             let a = puzzle.requiredCapabilities(for: .alpha)
             let b = puzzle.requiredCapabilities(for: .beta)
