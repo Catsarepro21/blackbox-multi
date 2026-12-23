@@ -66,13 +66,13 @@ struct NovaCanvas: View {
     @Environment(\.scenePhase) private var scene
 
     var body: some View {
-        let a = puzzle.mode == .solo && !engine.isSimulatorOverrideEnabled ? engine.localTelemetry : engine.effectiveAlphaTelemetry
-        let b = engine.effectiveBetaTelemetry
         let state = engine.sessionState
         let guest = puzzle.mode == .coop && engine.localRole == .beta
         let other = tint == OrbitPalette.solarAmber ? OrbitPalette.celestialCyan : OrbitPalette.solarAmber
         let near = engine.closeness
-        TimelineView(.animation(minimumInterval: 1.0/30, paused: reduced || scene != .active || engine.isSolved)) { clock in
+        TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced, active: scene == .active), paused: reduced || scene != .active || engine.isSolved)) { clock in
+            let a = puzzle.mode == .solo ? engine.visualLocal : engine.visualAlpha
+            let b = engine.visualBeta
             let t = reduced ? 0 : clock.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
                 let scale = min(size.width, size.height) / 330
@@ -98,7 +98,6 @@ struct Tableau {
     var white: Color { Color.white.opacity(0.88) }
     var stage: Int { state.stage }
     var phase: Double { state.phase }
-    var light: Double { Double(a.screenBrightness) }
     var gain: Double { Double(a.outputVolume) }
     var pitch: Double { clamp(a.pitch) }
     var roll: Double { clamp(a.roll) }
@@ -110,26 +109,18 @@ struct Tableau {
     func draw(_ id: String) {
         switch id {
         case "kite": kite()
-        case "keyhole": keyhole()
-        case "paper-plane": plane()
-        case "negative": negative()
-        case "spectrum": prism()
-        case "afterimage": ghost()
         case "rudder": rudder()
         case "return-path": lighthouse()
         case "sunprint": printSun()
         case "hourglass": sand()
         case "firefly": firefly()
         case "exposure": exposure()
-        case "fold": fold()
         case "lantern": lantern()
         case "umbra": umbra()
         case "breath": breath()
         case "ventriloquist": puppet()
         case "thunderhead": storm()
         case "ratchet": ratchet()
-        case "seesaw-key": balance()
-        case "silhouette": silhouette()
         case "umbilical": cable()
         case "snowglobe": globe()
         case "pinhole": pinhole()
@@ -159,73 +150,6 @@ struct Tableau {
         k.light(0,-7,4+phase*4)
     }
 
-    func keyhole() {
-        let gap = stage == 0 ? -52.0 : 52.0
-        let x = stage < 2 ? roll*85 : 52
-        d.box(gap,0,56,124,25,dim)
-        let key = d.at(x,0,stage == 2 ? pitch * 1.57 : 0)
-        key.oval(0,-31,23,23,c,0.14,4)
-        key.line([0,-7,0,52,18,52],white,6)
-        key.line([0,33,12,33],c,6)
-        for i in [-1.0,1.0] { d.line([gap+i*31,-6,gap+i*46,-6],white,3) }
-        if stage == 2 { d.light(52,0,6) }
-    }
-
-    func plane() {
-        let p = d.at(roll*63,-pitch*69,roll*0.5-pitch*0.62)
-        for i in 0..<3 {
-            let y = Double(i-1)*16
-            p.line([-48,y,-69-8*sin(time*3+Double(i)),y],dim)
-        }
-        p.line([-43,-35,65,0,-40,31,-21,0],c,1.8,fill:0.24)
-        p.line([-21,0,65,0,-18,10,-23,25],white,1,fill:0.48)
-        p.light(64,0,3)
-        let x = [-91.0,0,91][min(2,stage)]
-        let gate = d.at(x*0.5,x*0.48)
-        for side in [-1.0,1] {
-            gate.line([side*41,-15,side*41,-31,side*24,-31],white.opacity(0.55),2)
-            gate.line([side*41,15,side*41,31,side*24,31],white.opacity(0.55),2)
-        }
-    }
-
-    func negative() {
-        let film = d.at(0,0,-0.16)
-        film.box(0,0,182,222,5,c,0.06)
-        for side in [-78.0,78] {
-            for i in -5...5 { film.box(side,Double(i)*19,8,9,2,dim,0.45) }
-        }
-        film.box(0,0,124,166,1,white,light)
-        let inverse = light > 0.5 ? Color.black : c
-        film.oval(-24,-34,16,16,inverse,1)
-        film.line([-61,54,-19,2,3,25,32,-7,61,36,61,81,-61,81],inverse,1,fill:0.9)
-        if stage == 2 { film.box(0,0,139,181,2,.white.opacity(state.markerB+0.2),0) }
-    }
-
-    func prism() {
-        d.line([-145,-9,-41,-9],white,2 + gain*8)
-        d.line([-63,57,0,-65,63,57],white,1.4,fill:0.08)
-        d.line([-41,-9,40,10],c,2)
-        let colors: [Color] = [.pink,.orange,.yellow,.mint,.cyan,.indigo]
-        for (i,col) in colors.enumerated() {
-            let y = 10 + (Double(i)-2.5)*(5+abs(light-gain)*43)
-            d.line([40,10,144,y],col.opacity(0.38+0.62*light),2.6)
-        }
-        d.light(40,10,4+near*5,.white)
-    }
-
-    func ghost() {
-        for i in (0...4).reversed() {
-            let f = Double(i)/4
-            let offset = stage == 0 ? pitch : light-state.markerB
-            let card = d.at(offset*f*82,offset*f*36,offset*f*0.48)
-            card.box(0,0,106,162,14,c.opacity(1-f*0.78),0.12)
-            if i == 0 {
-                card.oval(0,-12,32,32,c,light)
-                card.line([-11,66,11,66],white,3)
-            }
-        }
-    }
-
     func rudder() {
         let r = d.at(0,0,stage == 0 ? 0 : turn)
         r.line([0,-92,35,27,19,63,-19,63,-35,27],c,2,fill:0.16)
@@ -250,8 +174,8 @@ struct Tableau {
     func printSun() {
         d.box(0,0,184,184,8,dim)
         let disc = d.at(0,0,stage == 0 ? 0 : turn)
-        disc.rays(12,45,68,c.opacity(0.35+light*0.6),3)
-        disc.light(0,0,17+light*18)
+        disc.rays(12,45,68,c.opacity(stage == 0 ? 0.35 : 0.95),3)
+        disc.light(0,0,17+near*18)
         disc.line([0,-60,-10,-81,10,-81],white,1,fill:0.9)
         d.at(0,0,-0.79).line([-14,-90,0,-79,14,-90],white,2)
     }

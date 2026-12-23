@@ -7,9 +7,9 @@ enum Orbit {
 
     // Each group introduces one input before combining it with others.
     static let soloOrder = [
-        "incline", "port", "keystone",
-        "sundial", "blackout", "solo-contrast",
         "kite", "keyhole", "paper-plane",
+        "sundial", "blackout", "solo-contrast",
+        "incline", "port", "keystone",
         "negative", "spectrum", "afterimage",
         "switch-phase", "switch-hush", "switch-horizon",
         "pendulum", "coin-flip", "gravity-well",
@@ -146,12 +146,7 @@ struct GridView: View {
                        y: (CGFloat(band) + p.1) * height)
     }
 
-    private var solvedRatio: Double {
-        if let overrideSolvedRatio { return OrbitDraw.clamp01(overrideSolvedRatio) }
-        let total = max(1, levels.count)
-        let count = levels.filter { engine.solvedIDs.contains($0.id) }.count
-        return Double(count) / Double(total)
-    }
+    @State private var frames = MapFrames()
 
     private var journey: OrbitProgress {
         let items = levels
@@ -164,15 +159,32 @@ struct GridView: View {
     private func focus(_ index: Int, in graph: ConstellationLayout.MapGraph) {
         guard graph.nodes.indices.contains(index) else { return }
         stopInertia()
-        withAnimation(reduced ? nil : .easeInOut(duration: 0.55)) {
-            cameraWorld = graph.nodes[index].position
-            zoom = 0.93
+        travel(graph.nodes[index].position, toZoom: 0.93)
+    }
+
+    private func travel(_ target: CGPoint, toZoom: CGFloat) {
+        let start = cameraWorld
+        let initial = zoom
+        if reduced {
+            cameraWorld = target
+            zoom = toZoom
+            persistCamera()
+            return
         }
-        persistCamera()
+        let began = CACurrentMediaTime()
+        frames.start { now in
+            let t = min(1, max(0, (now - began)/0.55))
+            let eased = t*t*(3-2*t)
+            cameraWorld = CGPoint(x:start.x+(target.x-start.x)*eased, y:start.y+(target.y-start.y)*eased)
+            zoom = initial+(toZoom-initial)*eased
+            if t >= 1 { persistCamera() }
+            return t < 1
+        }
     }
 
     var body: some View {
         let path = journey
+        let solvedRatio = OrbitDraw.clamp01(overrideSolvedRatio ?? Double(path.count) / Double(max(1, levels.count)))
         let layout = Orbit.layout(duo)
         let graph = layout.graph
         let levelByID = layout.byID
@@ -205,7 +217,7 @@ struct GridView: View {
                             levelByID: levelByID,
                             time: t,
                             zoom: effectiveZoom,
-                            path: path, isCoopDimmed: isCoopDimmed
+                            path: path, solvedRatio: solvedRatio, isCoopDimmed: isCoopDimmed
                         )
                     }
                     .allowsHitTesting(false)
@@ -376,6 +388,9 @@ struct GridView: View {
                     didRestoreCamera = true
                 } else { restoreOrCenterCamera(graph: sky) }
             }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { stopInertia() }
+            }
             .onDisappear {
                 stopInertia()
                 persistCamera()
@@ -447,7 +462,7 @@ struct GridView: View {
         levelByID: [String: any CoopPuzzle],
         time: TimeInterval,
         zoom: CGFloat,
-        path: OrbitProgress, isCoopDimmed: Bool
+        path: OrbitProgress, solvedRatio: Double, isCoopDimmed: Bool
     ) {
         let visible = visibleWorldRect(viewport: size, zoom: zoom, margin: 160)
         let originScreen = worldToScreen(.zero, viewport: size, zoom: zoom)
@@ -718,27 +733,22 @@ struct GridView: View {
             return
         }
 
-        inertiaTask = Task { @MainActor in
-            var vx = velocity.width
-            var vy = velocity.height
-            let dt: CGFloat = 1.0 / 60.0
-            let friction: CGFloat = 0.92
-            while !Task.isCancelled && hypot(vx, vy) > 18 {
-                let next = CGPoint(x: cameraWorld.x + vx * dt, y: cameraWorld.y + vy * dt)
-                cameraWorld = hardClamp(next, bounds: bounds)
-                vx *= friction
-                vy *= friction
-                if next.x < bounds.minX || next.x > bounds.maxX { vx *= 0.65 }
-                if next.y < bounds.minY || next.y > bounds.maxY { vy *= 0.65 }
-                try? await Task.sleep(nanoseconds: 16_666_666)
-            }
-            guard !Task.isCancelled else { return }
-            let settled = hardClamp(cameraWorld, bounds: bounds)
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
-                cameraWorld = settled
-            }
+        var vx = velocity.width
+        var vy = velocity.height
+        var previous = CACurrentMediaTime()
+        frames.start { now in
+            let dt = min(0.05, max(0, now - previous))
+            previous = now
+            let decay = pow(0.92, dt*60)
+            let step = (1-decay) / (60*0.08)
+            let next = CGPoint(x:cameraWorld.x+vx*step,y:cameraWorld.y+vy*step)
+            cameraWorld = hardClamp(next,bounds:bounds)
+            vx = cameraWorld.x == next.x ? vx*decay : 0
+            vy = cameraWorld.y == next.y ? vy*decay : 0
+            if hypot(vx,vy) > 18 { return true }
             velocity = .zero
             persistCamera()
+            return false
         }
     }
 
@@ -752,29 +762,14 @@ struct GridView: View {
                 try await Task.sleep(for: .milliseconds(560))
                 landingID = nil
                 guard let reveal, graph.nodes.indices.contains(reveal), engine.activePuzzleID == nil else { return }
-                // Canvas draws world coordinates directly. Interpolate the camera itself.
-                let start = cameraWorld
-                let target = graph.nodes[reveal].position
-                let startZoom = zoom
-                let clock = ContinuousClock()
-                let began = clock.now
-                while !Task.isCancelled {
-                    let elapsed = began.duration(to: clock.now).components
-                    let t = min(1, (CGFloat(elapsed.seconds) + CGFloat(elapsed.attoseconds) / 1e18) / 0.62)
-                    let eased = t * t * (3 - 2 * t)
-                    cameraWorld = CGPoint(x: start.x + (target.x - start.x) * eased,
-                                          y: start.y + (target.y - start.y) * eased)
-                    zoom = startZoom + (0.93 - startZoom) * eased
-                    if t >= 1 { break }
-                    try await Task.sleep(for: .milliseconds(16))
-                }
-                persistCamera()
+                travel(graph.nodes[reveal].position, toZoom: 0.93)
             } catch { return }
         }
     }
 
     private func stopInertia() {
         landingID = nil
+        frames.stop()
         inertiaTask?.cancel()
         inertiaTask = nil
     }
@@ -782,15 +777,7 @@ struct GridView: View {
     private func toggleOverviewZoom(bounds: CGRect) {
         stopInertia()
         let isZoomedOut = zoom < 0.64
-        withAnimation(reduced ? nil : .spring(response: 0.52, dampingFraction: 0.86)) {
-            zoom = isZoomedOut ? 1.05 : 0.48
-            if !isZoomedOut {
-                cameraWorld = .zero
-            } else {
-                cameraWorld = hardClamp(cameraWorld, bounds: bounds)
-            }
-        }
-        persistCamera()
+        travel(isZoomedOut ? hardClamp(cameraWorld, bounds: bounds) : .zero, toZoom: isZoomedOut ? 1.05 : 0.48)
     }
 
     // MARK: - Star Selection & Persistence
@@ -934,5 +921,29 @@ struct GridView: View {
                          with: .color(color))
             }
         }
+    }
+}
+
+private final class MapFrames: NSObject {
+    private var link: CADisplayLink?
+    private var advance: ((TimeInterval) -> Bool)?
+
+    func start(_ callback: @escaping (TimeInterval) -> Bool) {
+        stop()
+        advance = callback
+        let display = CADisplayLink(target:self, selector:#selector(frame(_:)))
+        link = display
+        display.add(to:.main,forMode:.common)
+    }
+
+    @objc private func frame(_ display: CADisplayLink) {
+        guard display === link, let advance else { return }
+        if !advance(display.targetTimestamp), display === link { stop() }
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        advance = nil
     }
 }

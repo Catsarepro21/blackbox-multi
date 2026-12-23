@@ -25,7 +25,9 @@ enum PuzzleRegistry {
         all.filter { $0.mode == .solo }
     }
 
+    private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+
     static func puzzle(for id: String) -> (any CoopPuzzle)? {
-        all.first { $0.id == id }
+        byID[id]
     }
 }

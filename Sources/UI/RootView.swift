@@ -66,9 +66,11 @@ struct RootView: View {
                             })
                         .simultaneousGesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
                             .updating($pull) { value, state, _ in
+                                guard (puzzle as? NovaPuzzle)?.handsOn != true else { return }
                                 state = OrbitExit.pull(startX: value.startLocation.x, translation: value.translation)
                             }
                             .onEnded { value in
+                                guard (puzzle as? NovaPuzzle)?.handsOn != true else { return }
                                 if OrbitExit.pull(startX: value.startLocation.x, translation: value.translation) > 1,
                                    engine.activePuzzleID == puzzle.id { engine.exitPuzzle() }
                             })

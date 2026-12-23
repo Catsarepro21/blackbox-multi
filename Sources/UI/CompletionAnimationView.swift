@@ -62,7 +62,7 @@ struct CompletionAnimationView: View {
                         notifyOnce()
                     }
             } else {
-                TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion: false, active: scenePhase == .active))) { timeline in
+                TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion: false, active: scenePhase == .active), paused: scenePhase != .active)) { timeline in
                     let elapsed = timeline.date.timeIntervalSince(startDate)
                     let phase = OrbitDraw.clamp01(elapsed / duration)
                     canvas(phase: phase, family: family, seed: seed)

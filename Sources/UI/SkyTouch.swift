@@ -48,8 +48,8 @@ struct SkyTouch: UIViewRepresentable {
         private var cancelled = false
 
         private func sample() -> (CGPoint, CGFloat) {
+            guard fingers.count == 2 else { return (fingers.first?.location(in: self) ?? .zero, 0) }
             let p = fingers.map { $0.location(in: self) }
-            guard p.count == 2 else { return (p.first ?? .zero, 0) }
             return (CGPoint(x: (p[0].x+p[1].x)/2, y: (p[0].y+p[1].y)/2),
                     max(8, hypot(p[0].x-p[1].x, p[0].y-p[1].y)))
         }

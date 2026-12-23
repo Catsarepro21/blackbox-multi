@@ -11,8 +11,6 @@ struct FieldPuzzleRendererView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        let a = puzzle.mode == .solo && !engine.isSimulatorOverrideEnabled ? engine.localTelemetry : engine.effectiveAlphaTelemetry
-        let b = engine.effectiveBetaTelemetry
         let state = engine.sessionState
         let role = engine.localRole
         let progress = OrbitDraw.clamp01(engine.isSolved ? 1.0 : engine.progress)
@@ -22,6 +20,8 @@ struct FieldPuzzleRendererView: View {
             minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced, active: scenePhase == .active),
             paused: OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced)
         )) { clock in
+            let a = puzzle.mode == .solo ? engine.visualLocal : engine.visualAlpha
+            let b = engine.visualBeta
             let time = reduced ? 0.0 : clock.date.timeIntervalSinceReferenceDate
             Canvas { context, size in
                 let center = CGPoint(x: size.width * 0.5, y: size.height * 0.49)

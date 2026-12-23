@@ -6,29 +6,29 @@ final class NovaTests: XCTestCase {
     // Each sample is one pose per player. A slash separates the phones.
     let traces: [String:[String]] = [
         "kite": ["l.9", "l.8r.6", "l-.4"],
-        "keyhole": ["r-.5", "r.5", "l1.4"],
-        "paper-plane": ["r-.6l.6", "r0", "r.6l-.5"],
-        "negative": ["b.2", "b.8", "b.21"],
-        "spectrum": ["b.25v.25", "b.75v.25"],
-        "afterimage": ["b.8l1.3", "b.2", "b.8"],
+        "keyhole": ["x1", "x1"],
+        "paper-plane": ["x1", "x1", "x1"],
+        "negative": ["x1", "s1"],
+        "spectrum": ["x1"],
+        "afterimage": ["x1"],
         "rudder": ["y0", "y1.5", "y-1.5"],
         "return-path": ["y0", "y2.9", "l.9", "y.1"],
-        "sunprint": ["b.7", "y-.8s1"],
+        "sunprint": ["0", "y-.8s1"],
         "hourglass": ["l-.8", "l.9"],
         "firefly": ["p1", "p0", "p1", "p0"],
         "exposure": ["r0", "s1"],
-        "fold": ["b.2", "f1", "b.8"],
-        "lantern": ["c1b.7", "c1b.15", "c0b.2"],
-        "umbra": ["b.2p1", "b.8p0", "b.8p1"],
+        "fold": ["x1", "x1", "x1"],
+        "lantern": ["m-24", "p1m-55", "p0m-55"],
+        "umbra": ["p1", "p0", "p1", "p0"],
         "breath": ["m-60", "m-30", "m-62"],
         "ventriloquist": ["v0m-56", "v0m-18", "v.25m-53"],
-        "thunderhead": ["l1m-55", "l-.4m-20", "m-55"],
+        "thunderhead": ["a.4m-60", "a0m-20", "a0m-60"],
         "ratchet": ["v0", "v.125", "v.0625", "v.25"],
-        "seesaw-key": ["r-.6v0", "r.6v.3", "r0v.12"],
-        "silhouette": ["b.75v.25", "b.35v.35", "b.35v0"],
-        "umbilical": ["d1b.2", "d1b.8", "d0b.7"],
+        "seesaw-key": ["x1", "x1"],
+        "silhouette": ["x1", "x1"],
+        "umbilical": ["d1", "d0", "d1"],
         "snowglobe": ["f1", "a.5", "a0"],
-        "pinhole": ["c1b.2", "c1s1b.2", "b.7"],
+        "pinhole": ["c1", "c1s1", "c0"],
         "drawbridge": ["l1.3/0", "l.7/l.7", "0/l1.3"],
         "scissors": ["r-.6/l.8", "r.6/l-.6", "0/0"],
         "dock": ["r-.6/l1.3", "r.6/l1.3", "f1/f1"],
@@ -36,9 +36,9 @@ final class NovaTests: XCTestCase {
         "conductor": ["l1/m-28", "l-.4/m-55", "r.6/m-20"],
         "flashbulb": ["s1/p1", "p1/s1"],
         "transducer": ["v.125/b.14", "v.375/b.39"],
-        "parallax": ["b.8/l1b.2", "b.2/l1b.8", "l1b.2/b.8"],
-        "darkroom": ["b.2/b.2", "s1/b.8", "b.2/b.2"],
-        "capacitor": ["d1/c1", "d0/c1", "d0/b.8"],
+        "parallax": ["p1/p0", "p0/p1", "a.4/a.4"],
+        "darkroom": ["m-60/p1", "s1/p0", "m-23/p1"],
+        "capacitor": ["d1/c1", "d0/c1", "d0/c0a.5"],
         "earthquake": ["a.4/a0", "a0/a0", "a0/a.4", "a0/a0"],
         "umbrellas": ["0/0", "p1/f1", "f1/p1", "0/0"]
     ]
@@ -52,6 +52,7 @@ final class NovaTests: XCTestCase {
             rest = rest.dropFirst(digits.count)
             let n = Double(digits) ?? 0
             switch key {
+            case "x": t.localGesture = true
             case "l": t.pitch = n
             case "r": t.roll = n
             case "y": t.yaw = n
@@ -144,6 +145,11 @@ final class NovaTests: XCTestCase {
                         _ = puzzle.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 1.0/15, state: &state)
                     }
                 }
+                if puzzle.id == "umbra" && index == 2 {
+                    while state.totalElapsed < 1.8 {
+                        _ = puzzle.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 1.0/15, state: &state)
+                    }
+                }
                 for _ in 0..<90 {
                     _ = puzzle.step(alpha: a, beta: b, uwb: .empty, deltaTime: 1.0/15, state: &state)
                     if state.stage > index || state.flagB { break }
@@ -175,8 +181,9 @@ final class NovaTests: XCTestCase {
             XCTAssertEqual(ids.count, duo ? 42 : 60)
             let nova = sky.levels.filter { $0 is NovaPuzzle }.map(\.id)
             XCTAssertEqual(nova.count, duo ? 12 : 24)
-            XCTAssertEqual(Array(ids[6..<12]), Array(nova.prefix(6)))
-            let won = Set(ids.prefix(3) + nova.prefix(3))
+            XCTAssertEqual(Array(ids[duo ? 6..<9 : 0..<3]), Array(nova.prefix(3)))
+            XCTAssertEqual(Array(ids[9..<12]), Array(nova[3..<6]))
+            let won = Set(ids.prefix(3) + ids[6..<9])
             let path = OrbitProgress(ids: ids, solvedIDs: won)
             XCTAssertEqual(path.count, 6)
             XCTAssertEqual(path.crowns, [0, 2])
@@ -202,5 +209,54 @@ final class NovaTests: XCTestCase {
         XCTAssertEqual(reset.unlockedFloor(duo: false), 4)
         XCTAssertEqual(reset.unlockedFloor(duo: true), 4)
         XCTAssertTrue(reset.solvedIDs.isEmpty)
+    }
+}
+
+extension NovaTests {
+    func testHandRules() {
+        var game = HandGame(code:[0,3,1])
+        func stroke(_ id: String, _ stage: Int, _ x: Double, _ y: Double, _ u: Double, _ v: Double) -> Bool {
+            game.finish(id,stage:stage,from:CGPoint(x:x,y:y),to:CGPoint(x:u,y:v))
+        }
+        XCTAssertEqual(NovaPuzzle.all.filter(\.handsOn).count, 8)
+        XCTAssertFalse(stroke("keyhole",1,0,-80,80,0))
+        game.move("keyhole",CGPoint(x:57,y:-57))
+        XCTAssertTrue(stroke("keyhole",1,0,-80,80,0))
+        XCTAssertFalse(stroke("paper-plane",0,-95,0,100,64))
+        XCTAssertTrue(stroke("paper-plane",0,-95,0,100,-64))
+        XCTAssertFalse(stroke("negative",0,0,0,0,0))
+        for i in 0..<48 { game.move("negative",HandGame.tile(i)) }
+        XCTAssertTrue(stroke("negative",0,0,0,0,0))
+        XCTAssertTrue(stroke("spectrum",0,0,-104,0,-104))
+        XCTAssertFalse(stroke("afterimage",0,56,56,56,56))
+        XCTAssertEqual(game.replay,1)
+        for i in [0,3,1] {
+            let p = HandGame.window(i)
+            XCTAssertEqual(game.finish("afterimage",stage:0,from:p,to:p),i==1)
+        }
+        XCTAssertTrue(stroke("fold",0,90,0,-90,0))
+        XCTAssertTrue(stroke("fold",1,0,90,0,-90))
+        XCTAssertTrue(stroke("fold",2,0,0,0,0))
+        XCTAssertFalse(stroke("seesaw-key",1,114,13,80,0))
+        XCTAssertTrue(stroke("seesaw-key",1,114,13,40,0))
+        XCTAssertTrue(stroke("silhouette",0,0,74,0,74))
+        XCTAssertTrue(stroke("silhouette",1,-97,74,-97,74))
+    }
+
+    @MainActor
+    func testTouchOnlyAdvancesCurrentStageOnce() {
+        let game = PuzzleEngine(startHardwareLoop:false)
+        game.enterPuzzle("paper-plane")
+        game.submitTouch(id:"paper-plane",stage:0)
+        game.tick(deltaTime:1.0/15)
+        XCTAssertEqual(game.sessionState.stage,1)
+        game.submitTouch(id:"paper-plane",stage:0)
+        game.tick(deltaTime:1.0/15)
+        XCTAssertEqual(game.sessionState.stage,1)
+        game.submitTouch(id:"paper-plane",stage:1)
+        game.exitPuzzle()
+        game.enterPuzzle("paper-plane")
+        game.tick(deltaTime:1.0/15)
+        XCTAssertEqual(game.sessionState.stage,0)
     }
 }

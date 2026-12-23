@@ -22,9 +22,9 @@ struct PuzzleCanvasView: View {
             let closeness = OrbitDraw.clamp01(engine.closeness)
             let isSolved = engine.isSolved
             let isOccluded = engine.isOccluded
-            let alpha = engine.effectiveAlphaTelemetry
-            let beta = engine.effectiveBetaTelemetry
-            let soloTelemetry = engine.isSimulatorOverrideEnabled ? engine.simulatedAlphaTelemetry : engine.localTelemetry
+            let alpha = engine.visualAlpha
+            let beta = engine.visualBeta
+            let soloTelemetry = engine.visualLocal
             let uwb = engine.effectiveUWBState
             let role = engine.localRole
 

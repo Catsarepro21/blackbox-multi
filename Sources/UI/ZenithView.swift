@@ -4,6 +4,7 @@ struct ZenithView: View {
     let engine: PuzzleEngine
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var run = Zenith()
     @State private var hub = SensorHub()
     @State private var hint = false
@@ -56,11 +57,14 @@ struct ZenithView: View {
             let inputs: SensorCapability = [.motion, .screenAndVolume]
             hub.activate(inputs)
             defer { hub.deactivate(inputs); run.interrupt() }
+            var previous = ProcessInfo.processInfo.systemUptime
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                do { try await Task.sleep(for: .milliseconds(reduced || OrbitPerformance.isLowPowerMode ? 33 : 16)) } catch { return }
                 let t = hub.currentTelemetry(senderID: "", uwb: .empty, hoveredPuzzleID: nil)
                 let old = run.stage
-                run.sample(t, dt: 0.05)
+                let now = ProcessInfo.processInfo.systemUptime
+                run.sample(t, dt: now - previous)
+                previous = now
                 if run.finished { engine.finishZenith(); return }
                 if old != run.stage { engine.markAlignment() }
             }

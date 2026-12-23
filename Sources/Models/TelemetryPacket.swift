@@ -1,6 +1,8 @@
 import Foundation
 
 struct TelemetryPacket: Codable, Equatable, Sendable {
+    // Set only on the temporary solo evaluation sample.
+    var localGesture: Bool? = nil
     var inputReady = true
     var settingsStep: Int = 0
     var roundID: UUID? = nil

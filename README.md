@@ -37,3 +37,9 @@ Refresh the source and install Orbit over the existing app, choosing its origina
 The solo map checks GitHub on entry or foregrounding, at most once every six hours after success. A mint arrow appears for newer builds. The check reads a public JSON file without sending sensor readings, progress or a device identifier. GitHub receives ordinary request metadata. Orbit never downloads or installs a build without a tap.
 
 Pushes to feat/orbit-updates publish only after both the iOS build and simulator tests pass. The orbit-feed branch contains the unsigned IPA and source. Each download URL points to an immutable commit, so cached source files still reference the correct version. The workflow run number supplies the build and the final component of the 1.1.x version. Other branches and pull requests do not publish.
+
+### Touch puzzles and motion
+
+The first solo trio introduces flying a kite, turning a key and aiming a paper plane. Eight solo puzzles now accept direct touch. Pinch inward or use the close control to leave these levels. Existing puzzle IDs and trios are preserved. Update both phones before playing Together because several shared rules changed.
+
+The map uses display timestamps for glides and camera travel. Active scenes can read the latest motion sample between 15 Hz puzzle checks without sending extra network packets. Check actual frame pacing on a physical phone, including Low Power Mode.

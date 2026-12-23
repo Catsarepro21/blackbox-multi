@@ -43,6 +43,18 @@ final class PuzzleEngine {
 
     // MARK: - Effective State
 
+    var visualLocal: TelemetryPacket {
+        isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : sensorHub.visualPose(localTelemetry)
+    }
+
+    var visualAlpha: TelemetryPacket {
+        localRole == .alpha && !isSimulatorOverrideEnabled ? visualLocal : effectiveAlphaTelemetry
+    }
+
+    var visualBeta: TelemetryPacket {
+        localRole == .beta && !isSimulatorOverrideEnabled ? visualLocal : effectiveBetaTelemetry
+    }
+
     var effectiveAlphaTelemetry: TelemetryPacket {
         if isSimulatorOverrideEnabled {
             return simulatedAlphaTelemetry
@@ -176,6 +188,14 @@ final class PuzzleEngine {
     var peerUWB: Bool?
     var sensorNotice: String?
     var waitingForPeer = false
+    @ObservationIgnored private var pendingTouch: (id: String, stage: Int, round: UUID)?
+
+    func submitTouch(id: String, stage: Int) {
+        guard id == activePuzzleID, (activePuzzle as? NovaPuzzle)?.handsOn == true,
+              !isSolved, sessionState.stage == stage else { return }
+        pendingTouch = (id, stage, roundID)
+    }
+
     private(set) var roundID = UUID()
     private var lastRemoteTime: TimeInterval = 0
     private var lastSyncTime: TimeInterval = 0
@@ -297,6 +317,7 @@ final class PuzzleEngine {
         interrupted = nil
         guidance = OrbitGuidance()
         guidanceBonus = 0
+        pendingTouch = nil
         roundID = round
         lastRemoteTime = 0
         lastSyncTime = 0
@@ -345,6 +366,7 @@ final class PuzzleEngine {
         sensorNotice = nil
         needsMicrophone = false
         let previousMode = activePuzzle?.mode
+        pendingTouch = nil
         activePuzzleID = nil
         progress = 0.0
         closeness = 0.0
@@ -395,6 +417,12 @@ final class PuzzleEngine {
             if startHardwareLoop && !isSimulatorOverrideEnabled && puzzle.requiredCapabilities.contains(.microphone)
                 && !sensorHub.microphoneReady { return }
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            if let event = pendingTouch {
+                pendingTouch = nil
+                if event.id == puzzle.id && event.stage == sessionState.stage && event.round == roundID {
+                    soloTelemetry.localGesture = true
+                }
+            }
             if let setting = puzzle as? SettingsPuzzle, let appearance = appearanceSample {
                 let sample = PreferenceSample(dark: appearance.dark, type: appearance.type,
                                               power: soloTelemetry.isLowPowerMode,

@@ -69,6 +69,19 @@ final class SensorHub {
         return missing
     }()
 
+    // Sample already-delivered motion for drawing. Do not drain short audio peaks,
+    // refresh system settings or send extra packets on each display frame.
+    func visualPose(_ sample: TelemetryPacket) -> TelemetryPacket {
+        guard activeCapabilities.contains(.motion) else { return sample }
+        var pose = sample
+        pose.pitch = pitch
+        pose.roll = roll
+        pose.yaw = yaw
+        pose.gravityZ = gravityZ
+        pose.userAccelerationMagnitude = userAccelerationMagnitude
+        return pose
+    }
+
     func activate(_ capabilities: SensorCapability) {
         for capability in capabilities.individualCapabilities {
             let previous = referenceCounts[capability.rawValue, default: 0]
@@ -224,7 +237,7 @@ final class SensorHub {
             CMMotionManager.availableAttitudeReferenceFrames().contains(.xMagneticNorthZVertical)
 
         if wantsMagnetometer && canUseCalibratedMag {
-            motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+            motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
             motionManager.startDeviceMotionUpdates(
                 using: .xMagneticNorthZVertical,
                 to: motionQueue
@@ -265,7 +278,7 @@ final class SensorHub {
             }
         } else {
             if wantsMotion && motionManager.isDeviceMotionAvailable {
-                motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+                motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
                 motionManager.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, _ in
                     guard let data else { return }
                     let attitude = data.attitude

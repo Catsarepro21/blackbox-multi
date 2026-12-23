@@ -102,14 +102,15 @@ extension Tableau {
         for i in [0,1] {
             let t = i == 0 ? a : b
             let col = i == 0 ? c : partner
-            let layer = d.at(i == 0 ? -29 : 29,25-clamp(t.pitch)*54)
-            layer.line([-92,43,-33,-48,0,8,32,-27,89,43],col,1.5,fill:0.1+Double(t.screenBrightness)*0.51)
-            layer.oval(7,-56,16,16,col,Double(t.screenBrightness))
+            let layer = d.at(i == 0 ? -29 : 29,25-min(t.userAccelerationMagnitude,1)*54)
+            layer.line([-92,43,-33,-48,0,8,32,-27,89,43],col,1.5,fill:0.1+(t.isProximityCovered ? 1.0 : 0.0)*0.51)
+            layer.oval(7,-56,16,16,col,(t.isProximityCovered ? 1.0 : 0.0))
         }
     }
 
     func darkroom() {
-        let lightB = Double(b.screenBrightness)
+        let lightB = b.isProximityCovered ? 1.0 : 0.0
+        let light = stage == 2 ? voice(a) : near
         d.line([-126,-106,126,-106],dim)
         let photo = d.at(0,0,-0.09)
         photo.box(0,0,142,177,2,white,0.12+light*0.62)
@@ -128,7 +129,7 @@ extension Tableau {
             let plate = d.at(side*gap,0)
             plate.box(0,0,11,149,5,tone,0.57)
             plate.line([0,0,side*54,0,side*54,-48],tone,2)
-            plate.light(side*54,-48,side < 0 ? (a.isCharging ? 12 : 4) : 4+12*Double(b.screenBrightness),tone)
+            plate.light(side*54,-48,side < 0 ? (a.isCharging ? 12 : 4) : 4+12*min(b.userAccelerationMagnitude,1),tone)
         }
         if stage > 0 || a.isCharging {
             for i in 0..<17 {

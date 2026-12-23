@@ -28,8 +28,8 @@ struct OnboardingView: View {
             paused: OrbitPerformance.shouldPause(scenePhase: scenePhase, reduceMotion: reduced) && previewProgress == nil
         )) { timeline in
             let time = reduced ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
-            let pitch = engine.localTelemetry.pitch
-            let roll = engine.localTelemetry.roll
+            let pitch = engine.visualLocal.pitch
+            let roll = engine.visualLocal.roll
 
             ZStack {
                 OrbitStarfield(
@@ -197,8 +197,8 @@ struct OnboardingView: View {
                 try? await Task.sleep(nanoseconds: 33_333_333)
                 guard !Task.isCancelled, !didComplete else { break }
 
-                let pitch = engine.localTelemetry.pitch
-                let roll = engine.localTelemetry.roll
+                let pitch = engine.visualLocal.pitch
+                let roll = engine.visualLocal.roll
                 let isFlat = abs(pitch) <= flatThresholdRadians && abs(roll) <= flatThresholdRadians
                 let hasRealTiltSignal = (pitch != 0.0 || roll != 0.0)
 

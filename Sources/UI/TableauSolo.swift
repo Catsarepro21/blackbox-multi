@@ -1,18 +1,8 @@
 import SwiftUI
 
 extension Tableau {
-    func fold() {
-        let w = 78 * clamp(-a.gravityZ)
-        let page = d.at(0,0,-0.16)
-        page.line([0,-94,-78,-72,-78,94,0,72],dim,1.8,fill:0.2)
-        page.line([0,-94,w,-72,w,94,0,72],c,2,fill:0.12+light*0.72)
-        page.line([0,-94,0,72],white)
-        page.line([w,-72,w*0.66,-42,w,-48],white,1,fill:0.6)
-        page.line([-60,22,-42,4,-26,22,-41,38,-60,22],white)
-    }
-
     func lantern() {
-        let gap = a.isLowPowerMode ? 0.0 : 27
+        let gap = a.isProximityCovered ? 0.0 : 27
         d.thread(-26,-85-gap,0,-146-gap,26,-85-gap,white,2)
         d.box(0,-79-gap,76,12,5,c,0.55)
         d.box(0,82,75,12,4,c,0.55)
@@ -20,14 +10,14 @@ extension Tableau {
             d.thread(i*30,-70,i*107,0,i*30,74,c,2)
             d.thread(i*11,-70,i*54,0,i*11,74,dim)
         }
-        d.light(0,6+sin(time*3)*4,6+light*28,.orange)
+        d.light(0,6+sin(time*3)*4,(stage > 0 ? 19 : 4)+voice(a)*17,.orange)
         d.line([0,89,0,111],white)
         d.light(0,113,3)
     }
 
     func umbra() {
-        let x = a.isProximityCovered ? 0.0 : 64
-        d.light(-16,0,26+light*45)
+        let x = stage == 2 ? (cycle-0.5)*204 : (a.isProximityCovered ? 0.0 : 64)
+        d.light(-16,0,stage == 2 && abs(cycle-0.5) < 0.09 ? 57 : 41)
         d.line([x-16,-35,x+109,-78,x+109,78,x-16,35],dim,0,fill:0.42)
         d.oval(x-16,0,39,39,.black,1)
         d.oval(x-16,0,39,39,white.opacity(0.53))
@@ -60,7 +50,7 @@ extension Tableau {
     }
 
     func storm() {
-        let cloud = d.at(0,-45*pitch)
+        let cloud = d.at(0,-45*min(1,a.userAccelerationMagnitude))
         for i in -2...2 {
             let x = Double(i)
             cloud.oval(x*36,-31+10*abs(x),35,37,dim,0.6)
@@ -91,37 +81,19 @@ extension Tableau {
         d.at(0,0,target).line([-10,-120,0,-99,10,-120],white,2,fill:0.8)
     }
 
-    func balance() {
-        let beam = d.at(0,0,roll*0.76)
-        d.line([-25,51,0,0,25,51],c,2,fill:0.2)
-        beam.line([-114,0,114,0],white,3)
-        beam.oval(-82,-18,17,17,c,0.7)
-        let radius = 8+gain*45
-        beam.box(79,-radius,radius*2,radius*2,3,c,0.34)
-        d.light(0,0,4)
-    }
-
-    func silhouette() {
-        for i in [0,1] {
-            let x = (i == 0 ? light : gain)*142 - 62
-            let ink = i == 0 ? c : white
-            let figure = d.at(x,0)
-            figure.oval(0,-44,31,31,ink,0.24)
-            figure.line([-10,-14,-51,69,51,69,10,-14],ink,1.7,fill:0.14)
-        }
-        d.line([-121,78,121,78],dim)
-    }
-
     func cable() {
         let offset = a.isCharging ? 0.0 : 32
         let top = d.at(0,-offset)
         top.thread(-82,-98,0,-116,0,-39,c,5)
-        top.box(0,-20,58,37,8,c,0.3+light*0.6)
+        top.box(0,-20,58,37,8,c,a.isCharging ? 0.9 : 0.3)
         for x in [-13.0,13] { top.line([x,0,x,22],white,5) }
         let base = d.at(0,offset)
         base.box(0,32,65,52,9,c,0.19)
         base.thread(0,58,0,103,97,83,c,5)
-        if a.isCharging { base.light(0,32,3+light*12) }
+        if stage == 1 {
+            let ready = (0.45...0.88).contains(cycle)
+            d.light(0,min(32,cycle*160-40),ready ? 12 : 5,ready ? white : c)
+        } else if a.isCharging { base.light(0,32,11) }
     }
 
     func globe() {
@@ -148,7 +120,7 @@ extension Tableau {
             d.line([-78,52*i,0,0,78,-52*i],dim,2)
         }
         d.light(0,0,r,white)
-        d.line([-78,-52,-78,52],c.opacity(0.25+0.75*light),6)
+        d.line([-78,-52,-78,52],c.opacity(stage >= 2 ? 1 : 0.25),6)
         if stage > 1 { d.line([78,-52,78,52],white,6) }
     }
 }

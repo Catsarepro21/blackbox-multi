@@ -3,6 +3,7 @@ import SwiftUI
 /// A signal is measured only on the phone assigned to it.
 enum NovaSignal: String, Sendable {
     case bank, lift, face, still, shade, gain, veil, cell, cord, hush, snap, turn, pulse, echo, twin, inverse, blend, compass
+    case slide, spin, flick, rub, mix, recall, crease, stamp, balance, shadow
     var hardware: SensorCapability {
         switch self {
         case .shade, .gain, .echo, .twin, .inverse, .blend: return .screenAndVolume
@@ -10,6 +11,7 @@ enum NovaSignal: String, Sendable {
         case .cell, .cord: return .batteryAndPower
         case .hush: return .microphone
         case .snap: return .systemEvents
+        case .slide, .spin, .flick, .rub, .mix, .recall, .crease, .stamp, .balance, .shadow: return []
         case .pulse: return []
         default: return .motion
         }
@@ -17,6 +19,7 @@ enum NovaSignal: String, Sendable {
 
     func reading(_ t: TelemetryPacket, _ other: TelemetryPacket, _ s: PuzzleSessionState) -> Double {
         switch self {
+        case .slide, .spin, .flick, .rub, .mix, .recall, .crease, .stamp, .balance, .shadow: return t.localGesture == true ? 1 : 0
         case .bank: return t.roll
         case .lift: return t.pitch
         case .face: return t.gravityZ
@@ -50,6 +53,7 @@ enum NovaSignal: String, Sendable {
     }
     var icon: String {
         switch self {
+        case .slide, .spin, .flick, .rub, .mix, .recall, .crease, .stamp, .balance, .shadow: return "hand.point.up.left.fill"
         case .bank: return "rotate.3d"
         case .lift, .face, .compass: return "iphone"
         case .still: return "waveform.path"
@@ -80,6 +84,12 @@ struct NovaGate: Sendable {
         var action = x < range.lowerBound ? "arrow.up" : "arrow.down"
         switch signal {
         case .bank, .turn: action = x < range.lowerBound ? "arrow.right" : "arrow.left"
+        case .slide, .balance, .flick: action = "arrow.left.and.right"
+        case .spin: action = "arrow.clockwise"
+        case .rub: action = "scribble"
+        case .recall: action = "eye"
+        case .mix, .stamp, .shadow: action = "hand.tap"
+        case .crease: action = "arrow.up.left"
         case .snap: action = "camera"
         case .still, .pulse: action = "pause.fill"
         case .twin, .blend, .inverse: action = "sun.max"
@@ -106,6 +116,7 @@ struct NovaPuzzle: CoopPuzzle {
     let shape: Int
     let clue: String
     let beats: [NovaBeat]
+    var handsOn: Bool { mode == .solo && beats[0].gates[0].signal.hardware.isEmpty && beats[0].gates[0].signal != .pulse }
     var accentColor: Color { OrbitPalette.ordered[shape % OrbitPalette.ordered.count] }
     var stageCount: Int { beats.count }
     var holdDuration: Double { 0.1 }
@@ -147,7 +158,7 @@ struct NovaPuzzle: CoopPuzzle {
         let justCovered = a.isProximityCovered && !s.flagA
         s.flagA = a.isProximityCovered
         let gap = cues.map { max(0, $0.band.lowerBound - $0.value, $0.value - $0.band.upperBound) }.max() ?? 1
-        let instant = beat.gates.contains { $0.signal == .snap }
+        let instant = handsOn || beat.gates.contains { $0.signal == .snap }
         switch (id, s.stage) {
         case ("hourglass", 1):
             // A level glass pauses. Tipping back pours the sand in reverse.
@@ -157,14 +168,14 @@ struct NovaPuzzle: CoopPuzzle {
             // The balloon keeps air through short gaps and leaks faster if overblown.
             let rate = aligned ? 1.0 : (a.micDecibels > -17 ? -2 : -0.42)
             s.stageElapsed = max(0, s.stageElapsed + elapsed * rate)
-        case ("firefly", 2):
+        case ("firefly", 2), ("umbra", 2):
             s.stageElapsed = aligned && justCovered ? beat.duration : 0
         case ("snowglobe", 2):
             // Disturbances lift some settled snow, proportional to the impulse.
             if aligned { s.stageElapsed += elapsed }
             else if a.gravityZ > -0.65 { s.stageElapsed = 0 }
             else { s.stageElapsed = max(0, s.stageElapsed - 5*elapsed*a.userAccelerationMagnitude) }
-        case ("kite", _), ("paper-plane", _), ("rudder", _), ("ratchet", _):
+        case ("kite", _), ("rudder", _), ("ratchet", _):
             // Fly through gates or click through detents without stopping at each one.
             s.stageElapsed = aligned ? beat.duration : 0
         case ("drawbridge", 1), ("conductor", 0):

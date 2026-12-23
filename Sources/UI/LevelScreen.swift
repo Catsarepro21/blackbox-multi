@@ -76,7 +76,11 @@ struct LevelScreen: View {
                 ZStack {
                     Group {
                         if let nova = puzzle as? NovaPuzzle {
-                            NovaCanvas(engine: engine, puzzle: nova, tint: tint)
+                            if nova.handsOn {
+                                HandCanvas(engine: engine, puzzle: nova, tint: tint)
+                            } else {
+                                NovaCanvas(engine: engine, puzzle: nova, tint: tint)
+                            }
                         } else if let settings = puzzle as? SettingsPuzzle {
                             SettingsPuzzleRendererView(engine: engine, puzzle: settings, accent: tint)
                         } else if let field = puzzle as? FieldPuzzle {

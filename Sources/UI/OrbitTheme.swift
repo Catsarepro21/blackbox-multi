@@ -31,8 +31,8 @@ enum OrbitPerformance {
 
     static func frameInterval(reduceMotion: Bool, active: Bool = true, idle: Bool = false) -> TimeInterval {
         if !active || reduceMotion { return 1.0 }
-        if isLowPowerMode { return idle ? 1.0 / 12.0 : 1.0 / 24.0 }
-        return idle ? 1.0 / 24.0 : 1.0 / 60.0
+        if isLowPowerMode { return idle ? 1.0 / 15.0 : 1.0 / 30.0 }
+        return idle ? 1.0 / 30.0 : 1.0 / 60.0
     }
 
     static func shouldPause(scenePhase: ScenePhase, reduceMotion: Bool, stationary: Bool = false) -> Bool {
