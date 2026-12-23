@@ -10,7 +10,7 @@ import XCTest
 final class ScreenSnapshotTests: XCTestCase {
     private let outputDir = URL(fileURLWithPath: "/tmp/blackbox-snapshots")
 
-    func testRenderAllScreensAndAll102Puzzles() throws {
+    func testRenderAllScreensAndAll105Puzzles() throws {
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
         let player = PuzzleEngine(startHardwareLoop: false)
@@ -59,6 +59,8 @@ final class ScreenSnapshotTests: XCTestCase {
         try renderPuzzleSheet(puzzles: Array(solo.suffix(3)), title: "META", filename: "meta.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(36).prefix(12)), title: "NOVA SOLO 01-12", filename: "nova_1.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(48).prefix(12)), title: "NOVA SOLO 13-24", filename: "nova_2.png")
+        try renderPuzzleSheet(puzzles: Array(coop.prefix(21)), title: "PARTNER 01-21", filename: "partner_1.png", guest:true)
+        try renderPuzzleSheet(puzzles: Array(coop.dropFirst(21)), title: "PARTNER 22-42", filename: "partner_2.png", guest:true)
         try renderPuzzleSheet(puzzles: Array(coop.dropFirst(30)), title: "NOVA TOGETHER", filename: "nova_3.png")
         // 6. Representative intermediate puzzle states (0%, 50%, 95% progress across diverse mechanics)
         try renderIntermediateStatesSheet(filename: "intermediate_states.png")
@@ -159,7 +161,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
     // MARK: - 4 & 5. All 105 Puzzles
 
-    private func renderPuzzleSheet(puzzles: [any CoopPuzzle], title: String, filename: String) throws {
+    private func renderPuzzleSheet(puzzles: [any CoopPuzzle], title: String, filename: String, guest: Bool = false) throws {
         let columns = 5
         let rows = (puzzles.count + columns - 1) / columns
         let cardSize = CGSize(width: 280, height: 520)
@@ -169,7 +171,7 @@ final class ScreenSnapshotTests: XCTestCase {
         var cardImages: [UIImage] = []
         cardImages.reserveCapacity(puzzles.count)
         for puzzle in puzzles {
-            let img = try renderHostedView(puzzlePreviewCard(for: puzzle, progress: 0.45), size: cardSize, label: "Puzzle-\(puzzle.id)")
+            let img = try renderHostedView(puzzlePreviewCard(for: puzzle, progress: 0.45, guest: guest), size: cardSize, label: "Puzzle-\(puzzle.id)")
             cardImages.append(img)
         }
 
@@ -275,7 +277,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func puzzlePreviewCard(for puzzle: any CoopPuzzle, progress: Double) -> some View {
+    private func puzzlePreviewCard(for puzzle: any CoopPuzzle, progress: Double, guest: Bool = false) -> some View {
         let engine = PuzzleEngine(supportsUWB: true, startHardwareLoop: false)
         let factor = Float(progress)
         engine.applySimulatorOverride(
@@ -317,6 +319,7 @@ final class ScreenSnapshotTests: XCTestCase {
                 isSupported: true
             )
         )
+        if guest { engine.localRole = .beta }
         engine.enterPuzzle(puzzle.id, broadcast: false)
         engine.closeness = progress
         engine.progress = progress

@@ -1,0 +1,142 @@
+import XCTest
+import SwiftUI
+@testable import BlackboxMulti
+
+final class OutsideTests: XCTestCase {
+    typealias T = TelemetryPacket
+    func testEveryReworkedStarResistsIdleInput() {
+        XCTAssertEqual(OutsidePuzzle.entries.count,73)
+        XCTAssertEqual(Set(OutsidePuzzle.entries.map(\.clue)).count,73)
+        for puzzle in OutsidePuzzle.entries {
+            XCTAssertTrue(PuzzleRegistry.puzzle(for:puzzle.id) is OutsidePuzzle)
+            var state = PuzzleSessionState()
+            var run = OutsideRun()
+            for _ in 0..<160 {
+                var idle = T()
+                run.advance(puzzle.id,idle,dt:0.1)
+                idle.localGesture = run.done
+                let e = puzzle.step(alpha:idle,beta:idle,uwb:.empty,deltaTime:0.1,state:&state)
+                XCTAssertFalse(e.isConditionMet,puzzle.id)
+            }
+        }
+        var input = T()
+        input.playControl = 35
+        XCTAssertNil(input.shared(for:.all).playControl)
+    }
+
+    func testAllSharedSolutions() throws {
+        let key = PairKey(nil)
+        var visited = Set<String>()
+        for p in OutsidePuzzle.entries where p.mode == .coop {
+            var state = PuzzleSessionState()
+            func frame(_ x:Int = 0,_ y:Int = 0,_ a:T = T(),_ b:T = T(),n:Int = 1) {
+                var left = a, right = b
+                left.playControl = x
+                right.playControl = y
+                for _ in 0..<n {
+                    _ = p.step(alpha:left,beta:right,uwb:.empty,deltaTime:0.1,state:&state)
+                }
+            }
+            switch p.id {
+            case "bookends": frame(1,1)
+            case "mirror": frame(123,321)
+            case "flip-flop": frame(0,0,T(gravityZ:1)); frame(1,0,T(),T(gravityZ:1)); frame()
+            case "twins": frame(key.common,key.common)
+            case "see-saw": frame(2,3)
+            case "drawbridge": frame(1); frame(1,100); frame()
+            case "scissors": frame(1,2)
+            case "dock": frame(1); frame(1,1)
+            case "conductor":
+                frame(1,0,T(),T(micDecibels:-15),n:4)
+                frame(n:4)
+                frame(1,0,T(),T(micDecibels:-15),n:4)
+            case "light-wave": frame(1,2)
+            case "crossfade": frame(2,6)
+            case "volume-chorus": frame(0,0,T(),T(outputVolume:0)); frame(0,0,T(),T(outputVolume:0.25))
+            case "domino": frame(0,0,T(pitch:1.3)); frame(); frame(0,1)
+            case "sync-pulse": frame(1,1,n:21); frame()
+            case "counter-spin": frame(100,100)
+            case "transducer": frame(1,1)
+            case "parallax": frame(1,1)
+            case "darkroom": frame(0,1,T(didTakeScreenshot:true)); frame()
+            case "power-handoff": frame(0,0,T(isCharging:true)); frame(); frame(0,0,T(),T(isCharging:true))
+            case "duet-echo":
+                for i in [1,3,5] { frame(); frame(0,0,T(micDecibels:-18)); frame(0,i) }
+            case "crescendo": frame(1); frame(1,2); frame(3,2); frame(3,4)
+            case "prism-lock": frame(1,1)
+            case "equilibrium": frame(3020,6020,n:6)
+            case "capacitor": frame(1,n:6); frame(1,1,n:6); frame(0,1,n:6); frame(n:6)
+            case "earthquake": frame(n:8); frame(0,0,T(userAccelerationMagnitude:0.1),T(userAccelerationMagnitude:0.1)); frame(n:8)
+            case "relay": frame(0,1); frame(11); frame(0,21); frame(31)
+            case "waltz": frame(n:5); frame(1); frame(n:5); frame(0,2); frame(n:5); frame(3)
+            case "flashbulb": frame(1); frame(1,1); frame(0,1)
+            case "night-watch": frame(0,1,T(isProximityCovered:true))
+            case "equivalent-exchange": frame(2)
+            default: XCTFail(p.id)
+            }
+            XCTAssertTrue(state.flagB,p.id)
+            visited.insert(p.id)
+        }
+        XCTAssertEqual(visited.count,30)
+    }
+
+    func testEverySeedHasUniqueTwinsAndValidControls() {
+        for seed in 0...255 {
+            let part = String(format:"%02X",seed)
+            let k = PairKey(UUID(uuidString:part+"000000-0000-0000-0000-000000000000"))
+            XCTAssertEqual(Set(k.symbols(true)).intersection(k.symbols(false)),[k.common])
+            XCTAssertTrue((1...7).contains(k.phase) && (1...7).contains(8-k.phase))
+            XCTAssertTrue((1...9).contains(k.empty))
+            XCTAssertTrue((1...5).contains(k.total-3))
+        }
+    }
+
+    func testCrossPuzzleMemory() {
+        var map = SkyMemory()
+        XCTAssertFalse(map.visit("return-path"))
+        XCTAssertFalse(map.visit("incline"))
+        XCTAssertTrue(map.visit("return-path"))
+        XCTAssertFalse(map.visit("return-path"))
+        XCTAssertFalse(map.visit("flux-sweep"))
+        map.magnify(0.4); map.magnify(1.9)
+        XCTAssertTrue(map.visit("flux-sweep"))
+        XCTAssertFalse(map.visit("flux-sweep"))
+        XCTAssertFalse(map.visit("north-star"))
+        map.followed = true
+        XCTAssertTrue(map.visit("north-star"))
+    }
+
+    func testLocalInputsAndTiming() {
+        var run = OutsideRun()
+        run.type("ORBIT",in:"whisper-shout")
+        XCTAssertFalse(run.done)
+        run.type("orbit",in:"whisper-shout")
+        run.type("ORBIT",in:"whisper-shout")
+        XCTAssertTrue(run.done)
+        run = OutsideRun()
+        for i in [0.0,0.3,1.3] { run.strike(at:i) }
+        XCTAssertFalse(run.done)
+        run.strike(at:2.3)
+        XCTAssertTrue(run.done)
+        run = OutsideRun()
+        for _ in 0..<30 { run.advance("hourglass",T(pitch:-1.2),dt:0.1) }
+        run.advance("hourglass",T(pitch:1.2),dt:0.1)
+        XCTAssertTrue(run.done)
+    }
+
+    @MainActor func testImageStampAndColor() throws {
+        let id = UUID()
+        let stamp = try XCTUnwrap(PrintReader.stamp(id))
+        let image = UIGraphicsImageRenderer(size:CGSize(width:320,height:640)).image { c in
+            UIColor.black.setFill(); c.fill(CGRect(x:0,y:0,width:320,height:640))
+            UIColor.white.setFill(); c.fill(CGRect(x:60,y:220,width:200,height:200))
+            c.cgContext.interpolationQuality = .none
+            stamp.draw(in:CGRect(x:78,y:238,width:164,height:164))
+        }
+        let data = try XCTUnwrap(image.pngData())
+        XCTAssertTrue(PrintReader.accepts(data,id:"shutter",round:id,step:0))
+        XCTAssertFalse(PrintReader.accepts(data,id:"shutter",round:UUID(),step:0))
+        XCTAssertTrue(PrintReader.accepts(data,id:"solo-contrast",round:id,step:0))
+        XCTAssertFalse(PrintReader.accepts(data,id:"spectrum",round:id,step:0))
+    }
+}

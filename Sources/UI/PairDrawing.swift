@@ -94,8 +94,13 @@ extension PairCanvas {
             }
             d.light(0,0,i%2 == 1 ? 15 : 5,partner)
         case "equilibrium":
-            d.line([0,-135,0,135],faint)
-            d.line([-136,0,136,0],faint)
+            d.box(0,0,268,268,22,faint,0.04)
+            for side in [-1.0,1] {
+                let g = d.at(side*72,side*72)
+                g.oval(0,0,22,22,faint)
+                g.oval(0,0,29,29,faint)
+            }
+            d.line([-108,0,108,0],faint)
             if other>0 { d.oval(135-Double(other/100)*3,Double(other%100)*3-135,17,17,partner) }
             if let finger { d.light(finger.x,finger.y,10) }
         case "capacitor":

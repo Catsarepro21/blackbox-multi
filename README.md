@@ -1,10 +1,10 @@
 # Orbit
 
-An iOS 17+ game with 63 solo and 42 two-phone puzzles. Move your phone or change a setting to interact with the scene. Fly a kite through wind gates, pour sand by tilting, or catch a firefly as it lights up. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
+An iOS 17+ game with 63 solo and 42 two-phone puzzles. Move your phone or change a setting to interact with the scene. Hum to fly a kite, take a picture of a stamp or uncover a path between stars. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
 
 Solo and Together each have one continuous map. Five solo and four shared constellations start open, including the first two former Nova groups. Existing solves, completed trios and prior unlocks carry over. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
 
-The second solo trio explores sharing, reflection and time away from Orbit. The comet can be copied locally without sending it. Orbit accepts only a deliberate paste and never needs camera access for the mirror. The six settings sequences are interleaved with motion and sound puzzles. With automatic clues on, small input icons appear after eight seconds. Direction hints follow and the question mark lights up after two minutes. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Tap the question mark once to see stage markers. Use the same 105-level build on both phones. Older builds use a different discovery version.
+The second solo trio explores sharing, reflection and time away from Orbit. The comet can be copied locally without sending it. Orbit accepts only a deliberate paste and never needs camera access for the mirror. Look beyond the canvas. A map gesture, a system control or a friend’s screen may be the missing piece. With automatic clues on, small input icons appear after eight seconds. Direction hints follow and the question mark lights up after two minutes. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Tap the question mark once to see stage markers. Use the same 105-level build on both phones. Older builds use a different discovery version.
 
 ## Together
 
@@ -38,8 +38,10 @@ The solo map checks GitHub on entry or foregrounding, at most once every six hou
 
 Pushes to feat/orbit-updates publish only after both the iOS build and simulator tests pass. The orbit-feed branch contains the unsigned IPA and source. Each download URL points to an immutable commit, so cached source files still reference the correct version. The workflow run number supplies the build and the final component of the 1.1.x version. Other branches and pull requests do not publish.
 
-### Touch puzzles and motion
+### Beyond the screen
 
-The first solo trio introduces flying a kite, turning a key and aiming a paper plane. Eight solo puzzles now accept direct touch. Pinch inward or use the close control to leave these levels. Existing puzzle IDs and trios are preserved. Update both phones before playing Together because several shared rules changed.
+The first trio uses wind, a physical turn and the edges of the display. Some puzzles use the map itself, including the trail, camera zoom, a previous solve or the last two stars visited in the current session. Pinch inward or use the close button to return to the map. The shrinking moon uses the pinch itself, so use the close button there.
 
-The map uses display timestamps for glides and camera travel. Active scenes can read the latest motion sample between 15 Hz puzzle checks without sending extra network packets. Check actual frame pacing on a physical phone, including Low Power Mode.
+For photo puzzles, only the selected image is decoded. The screenshot stamp contains a random round ID, not a link. The letter puzzle exports a small text file and checks that file on return. Typed answers, photo content, documents and navigation history stay local. The co-op puzzles send only their numerical game controls alongside the existing capability-filtered sensor readings. Both players should update together.
+
+The map uses display timestamps for glides and camera travel. Active motion scenes can read the latest motion sample between 15 Hz puzzle checks without sending extra network packets. Test the photo and file pickers, reduced transparency, app switching, haptics and both sides of a real nearby session on device.

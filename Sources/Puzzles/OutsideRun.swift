@@ -7,6 +7,7 @@ struct SkyMemory {
     var swept = 0
     var followed = false
     var exits = 0
+    var seekingSeal = false
     var foundSeal = false
     var observatory = false
 
@@ -17,7 +18,7 @@ struct SkyMemory {
         case "rudder": goal = zoom <= 0.46 && trail.contains(id)
         case "flux-sweep": goal = swept == 2; swept = 0
         case "north-star": goal = followed; followed = false
-        case "power-cycle": goal = exits == 2; exits = min(exits,1)
+        case "power-cycle": goal = exits == 2; if goal { exits = 0 }
         default: goal = false
         }
         if id != "power-cycle" { exits = 0 }
@@ -51,9 +52,13 @@ struct OutsideRun {
     var number = Int.random(in:2...5)
     var shape = Int.random(in:0...3)
     var switchOn = false
+    var echoing = false
+    var pulse = false
+    var closeTapped = false
 
     mutating func type(_ text: String, in id: String) {
         switch id {
+        case "horizon-spin": done = text.uppercased() == "HELLO"
         case "switch-hush": done = text == "🔇"
         case "volume-ladder": done = text.uppercased() == "CDEFGAB"
         case "whisper-shout":
@@ -76,6 +81,18 @@ struct OutsideRun {
         time += dt
         let shake = a.userAccelerationMagnitude
         switch id {
+        case "heartbeat":
+            if pressed {
+                let elapsed = time-mark
+                let beat = Int(elapsed/0.55)
+                pulse = beat < number && elapsed.truncatingRemainder(dividingBy:0.55) < 0.2
+                if beat >= number { latched = true }
+            } else if echoing && step > 0 && time-last > 1 {
+                done = step == number
+                if !done { echoing = false; wrong = true; step = 0; latched = false }
+            }
+        case "switch-reserve":
+            if a.isLowPowerMode { seen = true }
         case "kite":
             let wind = a.micDecibels > -36
             if wind { value = min(1,value+dt*0.55); mark = 0 }

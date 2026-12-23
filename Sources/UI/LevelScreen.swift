@@ -32,7 +32,7 @@ struct LevelScreen: View {
                 // Minimalist floating top bar
                 HStack {
                     Button {
-                        if puzzle.id == "power-cycle" && !engine.isSolved { engine.skyMemory.exits += 1 }
+                        if puzzle.id == "power-cycle" && !engine.isSolved { engine.outside.closeTapped = true; engine.skyMemory.exits += 1 }
                         leave()
                     } label: {
                         Image(systemName: "xmark")

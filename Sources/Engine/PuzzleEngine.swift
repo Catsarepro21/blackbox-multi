@@ -353,7 +353,11 @@ final class PuzzleEngine {
         outside = OutsideRun()
         if puzzle.mode == .solo {
             outside.done = skyMemory.visit(id)
-            if id == "keystone" { outside.done = skyMemory.foundSeal }
+            if id == "keystone" {
+                outside.done = skyMemory.foundSeal
+                skyMemory.seekingSeal = !outside.done
+                skyMemory.foundSeal = false
+            }
         }
         if puzzle is MetaPuzzle { metaRun = MetaRun(round: round) }
         lastRemoteTime = 0
@@ -402,6 +406,7 @@ final class PuzzleEngine {
         waitingForPeer = false
         sensorNotice = nil
         needsMicrophone = false
+        if activePuzzleID == "power-cycle" && !outside.closeTapped { skyMemory.exits = 0 }
         let previousMode = activePuzzle?.mode
         pendingTouch = nil
         activePuzzleID = nil
@@ -455,7 +460,9 @@ final class PuzzleEngine {
                 && !sensorHub.microphoneReady { return }
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
             if puzzle is OutsidePuzzle {
+                let priorPulse = outside.pulse
                 outside.advance(puzzle.id,soloTelemetry,dt:min(0.15,deltaTime))
+                if outside.pulse && !priorPulse && startHardwareLoop { hapticEngine.playStageTick() }
                 soloTelemetry.localGesture = outside.done
             }
             if puzzle is MetaPuzzle { soloTelemetry.localGesture = metaRun.result == .complete }
@@ -587,7 +594,7 @@ final class PuzzleEngine {
 
         if !wasSolved && stepResult.isSolved {
             finishCapture()
-            if puzzle.id == "keyhole" { skyMemory.foundSeal = true }
+            if puzzle.id == "keyhole" && skyMemory.seekingSeal { skyMemory.foundSeal = true }
             solvedIDs.insert(puzzle.id)
             persistSolvedIDs()
             hapticEngine.playSolveSnap()

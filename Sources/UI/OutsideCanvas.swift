@@ -20,7 +20,8 @@ struct OutsideCanvas: View {
             switch id {
             case "shutter","solo-contrast","spectrum": PrintView(engine:engine,id:id)
             case "fold": LetterView(engine:engine)
-            case "switch-hush","whisper-shout","volume-ladder": keyboard
+            case "switch-hush","whisper-shout","volume-ladder","horizon-spin": keyboard
+            case "switch-reserve": carousel
             case "sunprint": calendar
             case "afterimage","silhouette": secret
             case "dimmer-sweep":
@@ -44,7 +45,9 @@ struct OutsideCanvas: View {
 
     private var keyboard: some View {
         VStack(spacing:22) {
-            if id == "volume-ladder" {
+            if id == "horizon-spin" {
+                Text("07734").font(.system(size:53,weight:.medium,design:.monospaced)).tracking(3)
+            } else if id == "volume-ladder" {
                 HStack(alignment:.bottom,spacing:6) {
                     ForEach(0..<7,id:\.self) { i in
                         RoundedRectangle(cornerRadius:3).fill(i < answer.count ? tint : tint.opacity(0.25))
@@ -65,6 +68,23 @@ struct OutsideCanvas: View {
                     if text.count > 12 { answer = String(text.prefix(12)) }
                     if id == "switch-hush" && text == "🔇" { engine.outside.done = true }
                 }
+        }
+    }
+
+    private var carousel: some View {
+        let low = engine.visualLocal.isLowPowerMode
+        let index = low ? run.shape : Int(run.time*2)%4
+        return VStack(spacing:36) {
+            Image(systemName:Self.signs[index]).font(.system(size:69,weight:.thin)).frame(height:90)
+            Image(systemName:low ? "battery.25" : "battery.100").foregroundStyle(low ? Color.yellow : tint)
+            HStack {
+                ForEach(0..<4,id:\.self) { i in
+                    Button {
+                        engine.outside.done = i == run.shape && run.seen && !low
+                        engine.outside.wrong = !engine.outside.done
+                    } label: { Image(systemName:Self.signs[i]).font(.title).frame(width:50,height:54) }
+                }
+            }
         }
     }
 
@@ -158,7 +178,7 @@ struct OutsideCanvas: View {
             .simultaneousGesture(MagnifyGesture().onChanged { v in
                 if id == "umbra" || id == "pinhole" { scale = min(3,max(0.1,v.magnification)) }
             }.onEnded { v in
-                if id == "umbra" { engine.outside.done = (0.36...0.50).contains(v.magnification) }
+                if id == "umbra" { engine.outside.done = (0.34...0.49).contains(v.magnification) }
                 if id == "pinhole" && v.magnification > 1.65 { engine.outside.seen = true }
                 scale = 1
             })
@@ -172,6 +192,12 @@ struct OutsideCanvas: View {
 
     private func start(_ p: CGPoint) {
         switch id {
+        case "heartbeat":
+            if !run.echoing {
+                engine.outside.pressed = true
+                engine.outside.mark = run.time
+                engine.outside.wrong = false
+            }
         case "keyhole": engine.outside.pressed = hypot(p.x,p.y)<65
         case "firefly":
             let bug = fly(run)
@@ -187,6 +213,13 @@ struct OutsideCanvas: View {
     private func finish(_ a: CGPoint,_ b: CGPoint,_ point: CGPoint,_ size: CGSize) {
         let dx = b.x-a.x
         switch id {
+        case "heartbeat":
+            if run.echoing { engine.outside.step += 1; engine.outside.last = run.time }
+            else {
+                engine.outside.pressed = false
+                engine.outside.pulse = false
+                engine.outside.echoing = run.latched
+            }
         case "keyhole": engine.outside.pressed = false
         case "paper-plane":
             if run.step == 0 && dx > 70 && point.x > size.width-32 { engine.outside.step = 1 }
@@ -199,6 +232,7 @@ struct OutsideCanvas: View {
             engine.outside.latched = true
             engine.outside.done = hypot(b.x,b.y)>68 && cos(angle-goal)>0.97
         case "incline":
+            guard hypot(a.x-70,a.y+41) < 52 else { return }
             engine.outside.mark = engine.visualLocal.pitch
             engine.outside.latched = true
         case "port":

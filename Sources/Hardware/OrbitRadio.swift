@@ -62,9 +62,9 @@ struct OrbitTicket: Codable {
 // are published. The service UUID is specific to this version of the handshake.
 @MainActor
 final class OrbitRadio: NSObject {
-    private let serviceID = CBUUID(string: "5D610FE0-683F-4808-AB98-987393B3E5C0")
-    private let helloID = CBUUID(string: "5D610FE1-683F-4808-AB98-987393B3E5C0")
-    private let ticketID = CBUUID(string: "5D610FE2-683F-4808-AB98-987393B3E5C0")
+    private let serviceID = CBUUID(string: "5D610FE0-683F-4808-AB98-987393B3E5C1")
+    private let helloID = CBUUID(string: "5D610FE1-683F-4808-AB98-987393B3E5C1")
+    private let ticketID = CBUUID(string: "5D610FE2-683F-4808-AB98-987393B3E5C1")
     private let nonce = UUID()
     private let key = Curve25519.KeyAgreement.PrivateKey()
     private var ticketKey: SymmetricKey?

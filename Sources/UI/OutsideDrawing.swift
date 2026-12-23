@@ -6,6 +6,14 @@ extension OutsideCanvas {
         let white = Color.white.opacity(0.9)
         let t = r.time
         switch id {
+        case "heartbeat":
+            let heart = d.at(0,0,0,r.pulse ? 1.1 : 0.87)
+            for sign in [-1.0,1] {
+                heart.thread(0,-42,sign*55,-108,sign*82,-49,nil,3)
+                heart.thread(sign*82,-49,sign*121,4,0,88,nil,3)
+            }
+            d.light(0,0,r.pulse ? 25 : 7,r.echoing ? .white : tint)
+            for j in 0..<min(r.step,7) { d.light(Double(j)*18-45,116,4) }
         case "kite":
             for y in [-67.0,-23] {
                 for side in [-1.0,1] {

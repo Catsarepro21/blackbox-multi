@@ -26,12 +26,76 @@ struct PairCanvas: View {
             case "twins","transducer","prism-lock","see-saw","parallax","night-watch","crescendo","light-wave","volume-chorus": comparison
             case "flashbulb" where !host: switches
             case "equivalent-exchange": cargo
+            case "bookends": pages
+            case "mirror": panes
+            case "flip-flop": reverse
             default: surface
             }
         }
         .foregroundStyle(tint)
         .buttonStyle(.plain)
         .allowsHitTesting(!engine.waitingForPeer && !engine.isSolved)
+    }
+
+    private var pages: some View {
+        let letters = host ? ["M","S","L"] : ["F","N","R"]
+        let fragment = host ? "·" + String(key.word.dropFirst().prefix(1)) : String(key.word.dropLast().suffix(1)) + "·"
+        return VStack(spacing:32) {
+            Image(systemName:key.picture).font(.system(size:62,weight:.thin))
+            Text(fragment).font(.system(size:52,weight:.light,design:.monospaced))
+                .frame(maxWidth:.infinity,alignment:host ? .trailing : .leading).padding(.horizontal,12)
+            HStack {
+                ForEach(0..<3,id:\.self) { i in
+                    let value = host ? i+1 : (i+2)%3+1
+                    Button { choose(value) } label: {
+                        Text(letters[i]).font(.title).frame(width:54,height:54)
+                            .background(Circle().fill(tint.opacity(mine == value ? 0.45 : 0.12)))
+                    }
+                }
+            }
+        }
+    }
+
+    private var panes: some View {
+        VStack(spacing:28) {
+            let source = host ? mine : other
+            HStack {
+                ForEach([100,10,1],id:\.self) { place in
+                    let digit = (source/place)%10
+                    let icon = ["circle.dotted","arrow.left","circle","arrow.right"][min(3,digit)]
+                    Image(systemName:icon).font(.title2).frame(width:52,height:48)
+                }
+            }
+            HStack(spacing:14) {
+                ForEach(1...3,id:\.self) { pane in
+                    Button {
+                        let base = mine >= 100 ? 0 : mine
+                        if !String(base).contains(String(pane)) { choose(base*10+pane) }
+                    } label: {
+                        Capsule().stroke(tint,lineWidth:2).frame(width:52,height:132)
+                            .overlay { if mine%10 == pane { Circle().fill(tint).frame(width:17,height:17) } }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var reverse: some View {
+        if host && stage == 1 {
+            HStack {
+                ForEach(1...3,id:\.self) { i in
+                    Button { choose(i) } label: {
+                        Image(systemName:Self.icons[i]).font(.largeTitle).frame(width:68,height:72)
+                            .foregroundStyle(i == mine ? Color.white : tint)
+                    }
+                }
+            }
+        } else if !host && stage == 1 && engine.visualAlpha.gravityZ > 0.7 {
+            Image(systemName:Self.icons[key.colors]).font(.system(size:86,weight:.thin))
+        } else {
+            Image(systemName:"iphone").font(.system(size:96,weight:.thin))
+                .rotation3DEffect(.degrees(stage == 2 ? 0 : 53),axis:(x:0,y:1,z:0))
+        }
     }
 
     private func countRow(_ n: Int) -> some View {

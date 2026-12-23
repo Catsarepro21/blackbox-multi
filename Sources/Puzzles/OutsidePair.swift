@@ -5,6 +5,9 @@ import Foundation
 struct PairKey {
     let n: Int
     init(_ round: UUID?) { n = Int(round?.uuid.0 ?? 0) }
+    var object: Int { n%3 }
+    var word: String { ["MOON","STAR","LEAF"][object] }
+    var picture: String { ["moon","star","leaf"][object] }
     var common: Int { 1 + n%6 }
     var total: Int { 5 + n%4 }
     var phase: Int { 2 + n%5 }
@@ -36,6 +39,16 @@ extension OutsidePuzzle {
         var pass = false
         var reset = false
         switch id {
+        case "bookends": pass = x == key.object+1 && y == key.object+1
+        case "mirror":
+            let panes = [x/100,(x/10)%10,x%10]
+            let allowed = Set(panes) == Set([1,2,3])
+            let reflected = 444-x
+            pass = allowed && reflected == y
+        case "flip-flop":
+            pass = [a.gravityZ>0.78 && b.gravityZ < -0.7,
+                    b.gravityZ>0.78 && a.gravityZ < -0.7 && x == key.colors,
+                    a.gravityZ < -0.7 && b.gravityZ < -0.7][i]
         case "twins": pass = x == key.common && y == x
         case "see-saw": pass = (1...5).contains(x) && (1...5).contains(y) && x != y && x+y == key.total
         case "drawbridge":
