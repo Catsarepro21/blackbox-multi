@@ -7,6 +7,7 @@ final class HapticEngine {
     private var enabled: Bool { supportsHaptics && (UserDefaults.standard.object(forKey: "orbit.haptics") as? Bool) != false }
     private var engine: CHHapticEngine?
     private var continuousPlayer: CHHapticAdvancedPatternPlayer?
+    private var coverPlayer: CHHapticPatternPlayer?
     private var isContinuousPlaying = false
     private var isEngineRunning = false
 
@@ -53,7 +54,7 @@ final class HapticEngine {
     }
 
     func updateProgress(_ progress: Double) {
-        guard enabled else { return }
+        guard enabled else { stopContinuous(); return }
 
         let clamped = min(max(progress, 0.0), 1.0)
         guard clamped > 0.01 else {
@@ -103,6 +104,47 @@ final class HapticEngine {
                 [intensityParam, sharpnessParam],
                 atTime: CHHapticTimeImmediate
             )
+        }
+    }
+
+    func stopCover() {
+        try? coverPlayer?.stop(atTime: CHHapticTimeImmediate)
+        coverPlayer = nil
+    }
+
+    func playCover(_ cue: CoverCue) {
+        guard enabled else { return }
+        stopContinuous()
+        stopCover()
+        prepare()
+        guard let engine, isEngineRunning else { return }
+
+        func pulse(_ intensity: Float, _ sharpness: Float, at time: Double = 0,
+                   duration: Double = 0) -> CHHapticEvent {
+            let parameters = [
+                CHHapticEventParameter(parameterID:.hapticIntensity,value:intensity),
+                CHHapticEventParameter(parameterID:.hapticSharpness,value:sharpness)
+            ]
+            if duration > 0 {
+                return CHHapticEvent(eventType:.hapticContinuous,parameters:parameters,
+                                     relativeTime:time,duration:duration)
+            }
+            return CHHapticEvent(eventType:.hapticTransient,parameters:parameters,relativeTime:time)
+        }
+        let events: [CHHapticEvent]
+        switch cue {
+        case .detected: events = [pulse(0.64,0.20)]
+        case .release: events = [pulse(0.91,0.73), pulse(1,0.94,at:0.082)]
+        case .accepted: events = [pulse(0.90,1)]
+        case .retry: events = [pulse(0.65,0.08,duration:0.16)]
+        }
+        do {
+            let pattern = try CHHapticPattern(events:events,parameters:[])
+            coverPlayer = try engine.makePlayer(with:pattern)
+            try coverPlayer?.start(atTime:CHHapticTimeImmediate)
+        } catch {
+            coverPlayer = nil
+            isEngineRunning = false
         }
     }
 
@@ -185,6 +227,7 @@ final class HapticEngine {
     }
 
     func playSolveSnap() {
+        stopCover()
         stopContinuous()
 
         guard enabled else { return }
@@ -239,6 +282,7 @@ final class HapticEngine {
     // MARK: - Private Helpers
 
     private func handleEngineReset() {
+        coverPlayer = nil
         isEngineRunning = false
         isContinuousPlaying = false
         continuousPlayer = nil

@@ -45,3 +45,7 @@ The first trio uses wind, a physical turn and the edges of the display. Some puz
 For photo puzzles, only the selected image is decoded. The screenshot stamp contains a random round ID, not a link. The letter puzzle exports a small text file and checks that file on return. Typed answers, photo content, documents and navigation history stay local. The co-op puzzles send only their numerical game controls alongside the existing capability-filtered sensor readings. Both players should update together.
 
 The map uses display timestamps for glides and camera travel. Active motion scenes can read the latest motion sample between 15 Hz puzzle checks without sending extra network packets. Test the photo and file pickers, reduced transparency, app switching, haptics and both sides of a real nearby session on device.
+
+### Playing with the screen covered
+
+iOS may blank the display when your hand is near the top sensor. Hover without pressing. A soft tap means the sensor detected your hand. Two quick taps mean uncover or change position. A sharp tick confirms a step and a low buzz means retry. Night Watch and Blind and Loud need a sustained cover through the finish. Open the observatory and expand **Preview sensor taps** to try the patterns. Physical feedback requires a haptics-capable iPhone with Haptics enabled.

@@ -203,7 +203,12 @@ struct LevelScreen: View {
     private var solution: String {
         let clue = (puzzle as? SettingsPuzzle)?.hint ?? puzzle.clue
         let role = engine.localRole == .alpha ? "A" : "B"
-        return puzzle.mode == .coop ? "You are \(role). \(clue)" : clue
+        let instruction = puzzle.mode == .coop ? "You are \(role). \(clue)" : clue
+        guard engine.usesCoverGuide else { return instruction }
+        let enabled = UserDefaults.standard.object(forKey:"orbit.haptics") as? Bool != false
+        let extra = enabled ? CoverGuide.note(id:puzzle.id,role:engine.localRole)
+            : "The screen goes dark while covered. For tactile cues, enable Haptics in the observatory."
+        return instruction + "\n\n" + extra
     }
 
     private func leave() {

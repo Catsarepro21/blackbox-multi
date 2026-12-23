@@ -95,6 +95,33 @@ final class PuzzleEngine {
     var canOpenZenith: Bool { Zenith.unlocked(solvedIDs) }
     var discoveryIssue: String?
 
+    @ObservationIgnored private var coverGuide = CoverGuide()
+
+    var usesCoverGuide: Bool {
+        guard let puzzle = activePuzzle else { return false }
+        let role: PlayerRole = puzzle.mode == .solo ? .alpha : localRole
+        return puzzle.requiredCapabilities(for:role).contains(.proximity)
+    }
+
+    func previewCover(_ cue: CoverCue) {
+        guard activePuzzle == nil else { return }
+        hapticEngine.playCover(cue)
+    }
+
+    private func updateCoverGuide(_ puzzle: any CoopPuzzle, dt: Double) {
+        guard usesCoverGuide, startHardwareLoop, !isSimulatorOverrideEnabled else { return }
+        guard !isSolved, !waitingForPeer, !needsMicrophone, sensorNotice == nil else {
+            coverGuide = CoverGuide()
+            hapticEngine.stopCover()
+            return
+        }
+        let role: PlayerRole = puzzle.mode == .solo ? .alpha : localRole
+        if let cue = coverGuide.sample(id:puzzle.id,role:role,near:localTelemetry.isProximityCovered,
+                                       state:sessionState,dt:dt) {
+            hapticEngine.playCover(cue)
+        }
+    }
+
     func markAlignment() { hapticEngine.playStageTick() }
 
     func finishZenith() {
@@ -369,6 +396,8 @@ final class PuzzleEngine {
         preferenceRun = nil
         appearanceSample = nil
         localTelemetry.settingsStep = 0
+        coverGuide = CoverGuide()
+        hapticEngine.stopCover()
         activePuzzleID = id
         holdTimer = HoldTimer(holdDuration: puzzle.holdDuration)
         sessionState = PuzzleSessionState(stageCount: puzzle.stageCount)
@@ -409,6 +438,8 @@ final class PuzzleEngine {
         if activePuzzleID == "power-cycle" && !outside.closeTapped { skyMemory.exits = 0 }
         let previousMode = activePuzzle?.mode
         pendingTouch = nil
+        coverGuide = CoverGuide()
+        hapticEngine.stopCover()
         activePuzzleID = nil
         progress = 0.0
         closeness = 0.0
@@ -436,13 +467,14 @@ final class PuzzleEngine {
     func tick(deltaTime: TimeInterval) {
         if isSolved { return }
         defer {
+            if let puzzle = activePuzzle { updateCoverGuide(puzzle, dt:deltaTime) }
             if let puzzle = activePuzzle, startHardwareLoop, !isSolved, !waitingForPeer,
                !isOccluded, !needsMicrophone, sensorNotice == nil, !isSimulatorOverrideEnabled {
                 let values = cues(for: puzzle).map { $0.value }
                 let tick = guidance.sample(values, stage: sessionState.stage, closeness: closeness,
                                            holding: progress > 0, dt: deltaTime)
                 if guidanceBonus != guidance.bonus { guidanceBonus = guidance.bonus }
-                if tick { hapticEngine.playStageTick() }
+                if tick && !usesCoverGuide { hapticEngine.playStageTick() }
             }
         }
         if !isSimulatorOverrideEnabled {
@@ -495,7 +527,7 @@ final class PuzzleEngine {
                 state: &nextState
             )
             sessionState = nextState
-            if nextState.stage > previousStage {
+            if nextState.stage > previousStage && !usesCoverGuide {
                 hapticEngine.playStageTick()
             }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
@@ -547,7 +579,7 @@ final class PuzzleEngine {
                 state: &nextState
             )
             sessionState = nextState
-            if nextState.stage > previousStage {
+            if nextState.stage > previousStage && !usesCoverGuide {
                 hapticEngine.playStageTick()
             }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
@@ -600,7 +632,7 @@ final class PuzzleEngine {
             hapticEngine.playSolveSnap()
         } else if stepResult.didEnterOcclusion {
             hapticEngine.playOcclusionTremor()
-        } else if !nowSolved {
+        } else if !nowSolved && !usesCoverGuide {
             hapticEngine.updateProgress(progress)
         }
     }
@@ -656,11 +688,11 @@ final class PuzzleEngine {
         if !wasSolved && packet.isSolved {
             finishCapture()
             hapticEngine.playSolveSnap()
-        } else if packet.stage > previousStage {
+        } else if packet.stage > previousStage && !usesCoverGuide {
             hapticEngine.playStageTick()
         } else if !wasOccluded && packet.isOccluded {
             hapticEngine.playOcclusionTremor()
-        } else if !packet.isSolved {
+        } else if !packet.isSolved && !usesCoverGuide {
             hapticEngine.updateProgress(packet.progress)
         }
     }

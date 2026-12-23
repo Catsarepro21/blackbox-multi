@@ -6,6 +6,7 @@ struct Observatory: View {
     @AppStorage("orbit.autoCues") private var cues = true
     @AppStorage("orbit.sound") private var sound = true
     @AppStorage("orbit.haptics") private var haptics = true
+    @State private var preview = false
     @State private var reset = false
     @State private var help = false
     @State private var finale = false
@@ -43,6 +44,18 @@ struct Observatory: View {
                         Toggle(isOn: $cues) { Label("Automatic clues", systemImage: "sparkle") }
                         Toggle(isOn: $sound) { Label("Solve sound", systemImage: "speaker.wave.2") }
                         Toggle(isOn: $haptics) { Label("Haptics", systemImage: "waveform") }
+                        if haptics {
+                            DisclosureGroup("Preview sensor taps", isExpanded:$preview) {
+                                ForEach(CoverCue.allCases,id:\.rawValue) { cue in
+                                    Button { engine.previewCover(cue) } label: {
+                                        Label(cue.rawValue,systemImage:cue.symbol)
+                                            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
                     }
                     .tint(OrbitPalette.auroraMint)
                     .padding(18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22))

@@ -129,7 +129,7 @@ struct KineticSoloPuzzle: CoopPuzzle {
         case .whisperShout:
             return "Hold complete silence to arm the chamber, then make a loud burst right away."
         case .morseDash:
-            return "Tap the top sensor in Morse: short cover, long cover, short cover."
+            return "Cover briefly, then longer, then briefly again. Uncover fully between each."
         case .coinFlip:
             return "Start face up, flip completely face down briefly, then flip back face up."
         case .shutter:
@@ -380,8 +380,8 @@ struct KineticSoloPuzzle: CoopPuzzle {
                 state.markerA = 0
                 let matches: Bool
                 switch state.stage {
-                case 0, 2: matches = held >= 0.04 && held <= 0.52
-                case 1: matches = held > 0.52
+                case 0, 2: matches = held >= 0.04 && held <= MorseTiming.shortLimit
+                case 1: matches = held > MorseTiming.shortLimit
                 default: matches = false
                 }
                 if matches {
