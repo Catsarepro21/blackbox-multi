@@ -34,7 +34,8 @@ extension PairCanvas {
                 blade.line([-14,side*9,38,-side*12],nil,3)
             }
         case "dock":
-            d.box(0,0,78,98,14,faint)
+            d.box(0,0,78,98,14,tint)
+            for sign in [-1.0,1] { d.light(sign*39,-49,4) }
             d.line([-145,0,145,0],faint)
             if (i == 0) == host {
                 let jetX: Double = finger.map { Double($0.x) } ?? (host ? 0 : -124)
@@ -94,10 +95,10 @@ extension PairCanvas {
             }
             d.light(0,0,i%2 == 1 ? 15 : 5,partner)
         case "equilibrium":
-            d.box(0,0,268,268,22,faint,0.04)
+            d.box(0,0,268,268,22,tint.opacity(0.6),0.04)
             for side in [-1.0,1] {
                 let g = d.at(side*72,side*72)
-                g.oval(0,0,22,22,faint)
+                g.oval(0,0,22,22,tint)
                 g.oval(0,0,29,29,faint)
             }
             d.line([-108,0,108,0],faint)

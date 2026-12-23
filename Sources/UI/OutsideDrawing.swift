@@ -27,12 +27,12 @@ extension OutsideCanvas {
         case "keyhole":
             d.oval(0,0,89,89,faint)
             d.box(0,-90,48,14,6)
-            let k = d.at(0,0,r.pressed ? -sample.roll : 0)
+            let k = d.at(0,0,r.pressed ? -abs(sample.roll) : 0)
             k.line([18,0,95,0,95,13,78,13,78,6],nil,5)
             k.oval(0,0,19,19,white,r.pressed ? 1 : 0.1,3)
             if r.seen { d.light(0,-90,7) }
         case "paper-plane":
-            let x: Double = r.step == 1 ? -121 : Double(finger?.x ?? -49)
+            let x: Double = r.step == 1 ? min(-116,-167+(t-r.mark)*80) : Double(finger?.x ?? -49)
             let p = d.at(x,r.step == 1 ? 0 : Double(finger?.y ?? 0))
             p.line([-27,-22,34,0,-27,22,-13,0],nil,2,fill:0.27)
             p.line([-13,0,34,0],white)
@@ -48,7 +48,7 @@ extension OutsideCanvas {
             d.oval(r.dark ? 16 : 99,-14,55,55,.black,1)
             for i in 0...3 { d.at(0,0,Double(i)*Double.pi/2).line([-99,-71,-99,-99,-71,-99],white) }
         case "incline":
-            let angle = r.latched ? sample.pitch-r.mark : 0
+            let angle = r.latched ? min(1.4,max(-0.45,sample.pitch-r.mark)) : 0
             d.line([-107,61,107,61],faint)
             d.line([-107,61,70,-41,108,16],white)
             d.at(-107,61,-angle).line([0,0,204,0],nil,4)
@@ -114,6 +114,9 @@ extension OutsideCanvas {
             d.oval(0,0,58,58,white)
             d.oval(0,0,112*scale,112*scale,.black,1)
             d.oval(0,0,112*scale,112*scale,tint)
+            for side in [-1.0,1] {
+                d.line([side*100,0,side*71,0,side*81,-9,side*71,0,side*81,9],white)
+            }
         case "power-cycle":
             d.oval(0,0,69,69,nil,0,5)
             d.box(0,-70,52,41,1,.black,1)

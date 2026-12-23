@@ -12,6 +12,8 @@ struct OutsideCanvas: View {
     @State var ink = [CGPoint]()
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @AppStorage("orbit.autoCues") var autoCues = true
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var id: String { puzzle.id }
     var run: OutsideRun { engine.outside }
 
@@ -155,10 +157,14 @@ struct OutsideCanvas: View {
                 CGPoint(x:(p.x-size.width/2)/unit,y:(p.y-size.height/2)/unit)
             }
             let r = run
-            let sample = engine.visualLocal
-            Canvas { ctx,_ in
-                let d = Ink(ctx:ctx,color:tint).at(size.width/2,size.height/2,0,unit)
-                draw(d,r,sample)
+            let animate = !reduced && scene == .active && !engine.isSolved && OutsideRun.animated.contains(id)
+            TimelineView(.animation(minimumInterval:OrbitPerformance.frameInterval(reduceMotion:reduced),paused:!animate)) { _ in
+                let sample = engine.visualLocal
+                let frame = animate ? r.projected(id,now:ProcessInfo.processInfo.systemUptime,sample:sample) : r
+                Canvas { ctx,_ in
+                    let d = Ink(ctx:ctx,color:tint).at(size.width/2,size.height/2,0,unit)
+                    draw(d,frame,sample)
+                }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance:0).onChanged { v in
@@ -222,8 +228,8 @@ struct OutsideCanvas: View {
             }
         case "keyhole": engine.outside.pressed = false
         case "paper-plane":
-            if run.step == 0 && dx > 70 && point.x > size.width-32 { engine.outside.step = 1 }
-            else if run.step == 1 && a.x < -97 && abs(a.y)<58 { engine.outside.done = true }
+            if run.step == 0 && hypot(a.x+49,a.y)<50 && dx > 70 && point.x > size.width-32 { engine.outside.step = 1; engine.outside.mark = run.time }
+            else if run.step == 1 && a.x < -87 && abs(a.y)<58 && run.time-run.mark < 2.8 { engine.outside.done = true }
         case "sundial":
             let angle = atan2(b.x,-b.y)
             let hour = Calendar.current.component(.hour,from:Date())%12
@@ -250,7 +256,7 @@ struct OutsideCanvas: View {
             engine.outside.done = abs(value-Double(engine.visualLocal.batteryLevel))<0.05 && abs(dx)>5
         case "metronome": engine.outside.strike(at:ProcessInfo.processInfo.systemUptime)
         case "pinhole":
-            if run.seen && hypot(b.x,b.y)<48 {
+            if run.seen && hypot(b.x,b.y)<48 && hypot(b.x-a.x,b.y-a.y)<12 {
                 engine.outside.step = (run.step+1)%(run.number+1)
                 engine.outside.done = run.step == run.number
             }

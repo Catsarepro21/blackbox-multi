@@ -39,6 +39,31 @@ struct OutsideRun {
     var step = 0
     var value = 0.0
     var time = 0.0
+    var sampledAt = 0.0
+    static let animated: Set<String> = [
+        "kite","keyhole","paper-plane","sundial","incline","switch-horizon",
+        "pendulum","solo-stillness","hourglass","switch-twilight","metronome","umbilical","firefly","echo-clap"
+    ]
+
+    // Only project drawing coordinates. The authoritative rules still consume
+    // one real sample per tick, including one-shot camera and microphone events.
+    func projected(_ id: String, now: Double, sample: TelemetryPacket) -> OutsideRun {
+        guard sampledAt > 0, !done else { return self }
+        var copy = self
+        let delta = min(0.08, max(0,now-sampledAt))
+        copy.time += delta
+        switch id {
+        case "kite":
+            if sample.micDecibels > -36 { copy.value = min(1,value+delta*0.55) }
+            else if !(0.55...0.85).contains(value) { copy.value = max(0,value-delta*0.35) }
+        case "firefly": if pressed { copy.value = min(1,value+delta/1.6) }
+        case "hourglass": if latched { copy.value += delta }
+        case "solo-stillness": if latched { copy.value = min(1,value+delta/8) }
+        case "umbilical": if latched { copy.value = (value+delta/6).truncatingRemainder(dividingBy:1) }
+        default: break
+        }
+        return copy
+    }
     var mark = 0.0
     var last = -10.0
     var pressed = false
@@ -78,9 +103,12 @@ struct OutsideRun {
 
     mutating func advance(_ id: String, _ a: TelemetryPacket, dt: Double, now: Date = Date()) {
         guard !done else { return }
+        sampledAt = ProcessInfo.processInfo.systemUptime
         time += dt
         let shake = a.userAccelerationMagnitude
         switch id {
+        case "paper-plane":
+            if step == 1 && time-mark > 2.8 { step = 0 }
         case "heartbeat":
             if pressed {
                 let elapsed = time-mark

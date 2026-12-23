@@ -320,7 +320,9 @@ final class ScreenSnapshotTests: XCTestCase {
             )
         )
         if guest { engine.localRole = .beta }
-        engine.enterPuzzle(puzzle.id, broadcast: false)
+        // Give both role sheets the same round seed so paired fragments can be compared.
+        let round = UUID(uuidString:"35000000-0000-0000-0000-000000000001")!
+        engine.enterPuzzle(puzzle.id, broadcast: false, round:round)
         engine.closeness = progress
         engine.progress = progress
         engine.sessionState.stage = min(max(0, Int(progress * Double(puzzle.stageCount))), max(0, puzzle.stageCount - 1))

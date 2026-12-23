@@ -140,3 +140,57 @@ final class OutsideTests: XCTestCase {
         XCTAssertFalse(PrintReader.accepts(data,id:"spectrum",round:id,step:0))
     }
 }
+
+extension OutsideTests {
+    func testInterpolationDoesNotScoreOrAdvanceInput() {
+        var game = OutsideRun()
+        game.pressed = true
+        game.advance("firefly",T(),dt:0.1)
+        let projected = game.projected("firefly",now:game.sampledAt+0.04,sample:T())
+        XCTAssertGreaterThan(projected.value,game.value)
+        XCTAssertEqual(game.time,0.1,accuracy:0.00001)
+        XCTAssertFalse(projected.done)
+    }
+    func testHoldAndReleaseAndClapWindows() {
+        var game = OutsideRun()
+        game.pressed = true
+        game.advance("keyhole",T(),dt:0.1)
+        game.advance("keyhole",T(roll:1.5),dt:0.1)
+        XCTAssertFalse(game.done)
+        game.pressed = false
+        game.advance("keyhole",T(roll:1.5),dt:0.1)
+        XCTAssertTrue(game.done)
+        game = OutsideRun()
+        for i in 1...38 {
+            game.advance("echo-clap",T(micDecibels:i == 27 || i == 37 ? -12 : -100),dt:0.1)
+        }
+        XCTAssertTrue(game.done)
+    }
+    @MainActor func testKeyMustBeCollectedAfterSeeingTheDiamond() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName:name))
+        defer { defaults.removePersistentDomain(forName:name) }
+        let engine = PuzzleEngine(userDefaults:defaults,startHardwareLoop:false)
+        engine.enterPuzzle("keystone")
+        engine.tick(deltaTime:0.1)
+        XCTAssertFalse(engine.isSolved)
+        engine.exitPuzzle()
+        engine.enterPuzzle("keyhole")
+        engine.applySimulatorOverride(enabled:true,alpha:T())
+        engine.outside.pressed = true
+        engine.tick(deltaTime:0.1)
+        engine.applySimulatorOverride(enabled:true,alpha:T(roll:1.57))
+        engine.tick(deltaTime:0.1)
+        engine.outside.pressed = false
+        engine.tick(deltaTime:0.1)
+        XCTAssertTrue(engine.isSolved)
+        engine.exitPuzzle()
+        engine.enterPuzzle("keystone")
+        engine.tick(deltaTime:0.1)
+        XCTAssertTrue(engine.isSolved)
+        engine.exitPuzzle()
+        engine.enterPuzzle("keystone")
+        engine.tick(deltaTime:0.1)
+        XCTAssertFalse(engine.isSolved)
+    }
+}

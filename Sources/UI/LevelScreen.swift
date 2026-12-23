@@ -180,7 +180,9 @@ struct LevelScreen: View {
             }
         }
         .foregroundStyle(OrbitPalette.starlight)
-        .onTwoFingerLongPress(minimumPressDuration: 0.65) { leave() }
+        .onTwoFingerLongPress(minimumPressDuration: 0.65) {
+            if puzzle.id != "umbra" && puzzle.id != "pinhole" { leave() }
+        }
         .accessibilityAction(.escape) { leave() }
         .task(id: counting) {
             guard counting else { return }

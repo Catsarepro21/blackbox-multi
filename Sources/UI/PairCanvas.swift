@@ -7,6 +7,8 @@ struct PairCanvas: View {
     @State private var lastAngle: Double?
     @State private var turn = 0.0
     @State var finger: CGPoint?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scene
     var id: String { puzzle.id }
     var host: Bool { engine.localRole == .alpha }
     var key: PairKey { PairKey(engine.roundID) }
@@ -214,7 +216,7 @@ struct PairCanvas: View {
         let seeds = min(6,max(0,(host ? 5 : 1)+other-mine))
         return VStack(spacing:32) {
             countRow(seeds)
-            Button { if seeds > 0 { choose(mine+1) } } label: {
+            Button { if seeds > 0 && mine < 9999 { choose(mine+1) } } label: {
                 Image(systemName:host ? "arrow.right" : "arrow.left").font(.system(size:46,weight:.thin)).padding()
             }
         }
@@ -228,11 +230,18 @@ struct PairCanvas: View {
                 CGPoint(x:(p.x-size.width/2)/unit,y:(p.y-size.height/2)/unit)
             }
             let state = engine.sessionState
-            let a = engine.visualAlpha
-            let b = engine.visualBeta
-            Canvas { ctx,_ in
-                let d = Ink(ctx:ctx,color:tint).at(size.width/2,size.height/2,0,unit)
-                draw(d,state,a,b)
+            let now = ProcessInfo.processInfo.systemUptime
+            let ticking = id == "waltz" && !reduced && scene == .active && !engine.isSolved
+            TimelineView(.animation(minimumInterval:OrbitPerformance.frameInterval(reduceMotion:reduced),paused:!ticking)) { _ in
+                let a = engine.visualAlpha
+                let b = engine.visualBeta
+                let tick = ticking ? min(0.08,ProcessInfo.processInfo.systemUptime-now) : 0
+                Canvas { ctx,_ in
+                    let d = Ink(ctx:ctx,color:tint).at(size.width/2,size.height/2,0,unit)
+                    var frame = state
+                    if ticking { frame.phase = min(1,state.phase+tick/1.65) }
+                    draw(d,frame,a,b)
+                }
             }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance:0).onChanged { v in
