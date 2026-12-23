@@ -178,16 +178,16 @@ final class NovaTests: XCTestCase {
         for duo in [false, true] {
             let sky = Orbit.layout(duo)
             let ids = sky.levels.map(\.id)
-            XCTAssertEqual(ids.count, duo ? 42 : 60)
+            XCTAssertEqual(ids.count, duo ? 42 : 63)
             let nova = sky.levels.filter { $0 is NovaPuzzle }.map(\.id)
             XCTAssertEqual(nova.count, duo ? 12 : 24)
             XCTAssertEqual(Array(ids[duo ? 6..<9 : 0..<3]), Array(nova.prefix(3)))
-            XCTAssertEqual(Array(ids[9..<12]), Array(nova[3..<6]))
-            let won = Set(ids.prefix(3) + ids[6..<9])
+            XCTAssertEqual(Array(ids[duo ? 9..<12 : 12..<15]), Array(nova[3..<6]))
+            let won = Set(ids.prefix(3) + ids[duo ? 6..<9 : 9..<12])
             let path = OrbitProgress(ids: ids, solvedIDs: won)
             XCTAssertEqual(path.count, 6)
-            XCTAssertEqual(path.crowns, [0, 2])
-            XCTAssertEqual(path.open, 7)
+            XCTAssertEqual(path.crowns, duo ? [0, 2] : [0, 3])
+            XCTAssertEqual(path.open, duo ? 7 : 8)
         }
     }
 

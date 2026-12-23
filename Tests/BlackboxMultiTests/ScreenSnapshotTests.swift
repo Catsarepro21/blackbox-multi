@@ -4,7 +4,7 @@ import XCTest
 @testable import BlackboxMulti
 
 /// Renders comprehensive visual QA contact sheets via scene-attached UIWindow + UIHostingController
-/// covering onboarding, 2D constellation zoom levels, multiplayer states, all 102 puzzles,
+/// covering onboarding, 2D constellation zoom levels, multiplayer states, all 105 puzzles,
 /// intermediate puzzle states, multi-frame completion animations, small/large iPhone layouts, and Reduce Motion.
 @MainActor
 final class ScreenSnapshotTests: XCTestCase {
@@ -46,7 +46,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
         // 4. Solo puzzles
         let solo = PuzzleRegistry.soloPuzzles
-        XCTAssertEqual(solo.count, 60)
+        XCTAssertEqual(solo.count, 63)
         try renderPuzzleSheet(puzzles: Array(solo.prefix(18)), title: "SOLO 01-18", filename: "solo_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(18).prefix(18)), title: "SOLO 19-36", filename: "solo_puzzles_2.png")
 
@@ -56,8 +56,9 @@ final class ScreenSnapshotTests: XCTestCase {
         try renderPuzzleSheet(puzzles: Array(coop.prefix(15)), title: "COOP 01-15", filename: "coop_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(coop.dropFirst(15).prefix(15)), title: "COOP 16-30", filename: "coop_puzzles_2.png")
 
+        try renderPuzzleSheet(puzzles: Array(solo.suffix(3)), title: "META", filename: "meta.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(36).prefix(12)), title: "NOVA SOLO 01-12", filename: "nova_1.png")
-        try renderPuzzleSheet(puzzles: Array(solo.dropFirst(48)), title: "NOVA SOLO 13-24", filename: "nova_2.png")
+        try renderPuzzleSheet(puzzles: Array(solo.dropFirst(48).prefix(12)), title: "NOVA SOLO 13-24", filename: "nova_2.png")
         try renderPuzzleSheet(puzzles: Array(coop.dropFirst(30)), title: "NOVA TOGETHER", filename: "nova_3.png")
         // 6. Representative intermediate puzzle states (0%, 50%, 95% progress across diverse mechanics)
         try renderIntermediateStatesSheet(filename: "intermediate_states.png")
@@ -156,7 +157,7 @@ final class ScreenSnapshotTests: XCTestCase {
         try writeRowSheet(images: imgs, itemSize: phoneSize, title: "MULTIPLAYER STATES (SEARCHING / CONNECTING / CONNECTED / INTERRUPTED)", filename: filename)
     }
 
-    // MARK: - 4 & 5. All 102 Puzzles
+    // MARK: - 4 & 5. All 105 Puzzles
 
     private func renderPuzzleSheet(puzzles: [any CoopPuzzle], title: String, filename: String) throws {
         let columns = 5

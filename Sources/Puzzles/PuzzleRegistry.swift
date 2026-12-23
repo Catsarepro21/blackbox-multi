@@ -16,6 +16,7 @@ enum PuzzleRegistry {
     + KineticSoloPuzzle.all.map { $0 as any CoopPuzzle }
     + KineticCoopPuzzle.all.map { $0 as any CoopPuzzle }
     + NovaPuzzle.all.map { $0 as any CoopPuzzle }
+    + MetaPuzzle.allCases.map { $0 as any CoopPuzzle }
 
     static var coopPuzzles: [any CoopPuzzle] {
         all.filter { $0.mode == .coop }

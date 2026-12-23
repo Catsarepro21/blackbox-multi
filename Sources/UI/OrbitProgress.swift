@@ -13,7 +13,9 @@ struct OrbitProgress: Equatable {
         let won = solvedIDs.intersection(ids)
         let clusters = (ids.count + 2) / 3
         let remaining = ids.indices.filter { !won.contains(ids[$0]) && !unavailable.contains(ids[$0]) }
-        var limit = min(clusters, max(minimumOpen, 4 + (won.count + 1) / 2))
+        // Saved floors use pre-insertion indices. Keep each existing trio available.
+        let inserted = ids.contains(MetaPuzzle.dispatch.id) ? 1 : 0
+        var limit = min(clusters, inserted + max(minimumOpen, 4 + (won.count + 1) / 2))
         // If every remaining open puzzle needs missing hardware, expose the next playable group.
         if let first = remaining.first { limit = max(limit, first / 3 + 1) }
         let visible = remaining.filter { $0 / 3 < limit }
@@ -30,7 +32,7 @@ struct OrbitProgress: Equatable {
 
     // Map both old unlock frontiers onto the new order without granting solves.
     static func inheritedOpen(duo: Bool, saved: Set<String>) -> Int {
-        let items = Orbit.levels(duo)
+        let items = Orbit.levels(duo).filter { !($0 is MetaPuzzle) }
         var floor = 4
         for legacyNova in [false, true] {
             let group = items.enumerated().filter { ($0.element is NovaPuzzle) == legacyNova }

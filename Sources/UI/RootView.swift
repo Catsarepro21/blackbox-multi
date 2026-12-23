@@ -101,7 +101,9 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if engine.activePuzzle is SettingsPuzzle {
+            if engine.activePuzzle is MetaPuzzle {
+                engine.metaPhase(phase)
+            } else if engine.activePuzzle is SettingsPuzzle {
                 engine.suspendSettings(phase != .active)
             } else if phase == .background, engine.isOnboarded {
                 engine.stopPairing()

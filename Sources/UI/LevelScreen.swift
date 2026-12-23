@@ -75,7 +75,9 @@ struct LevelScreen: View {
                 // Purpose-built puzzle artwork (full visual prominence)
                 ZStack {
                     Group {
-                        if let nova = puzzle as? NovaPuzzle {
+                        if let meta = puzzle as? MetaPuzzle {
+                            MetaCanvas(engine: engine, puzzle: meta, tint: tint)
+                        } else if let nova = puzzle as? NovaPuzzle {
                             if nova.handsOn {
                                 HandCanvas(engine: engine, puzzle: nova, tint: tint)
                             } else {

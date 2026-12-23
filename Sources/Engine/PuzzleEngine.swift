@@ -148,6 +148,16 @@ final class PuzzleEngine {
 
     // MARK: - Pairing & Lifecycle
 
+    var metaRun = MetaRun(round: UUID())
+
+    func metaPhase(_ phase: ScenePhase, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard let meta = activePuzzle as? MetaPuzzle, !isSolved else { return }
+        if meta == .dormancy { metaRun.phase(phase, at: now) }
+        guard startHardwareLoop else { return }
+        if phase != .active { stopLoop() }
+        else if loopTask == nil { startEvaluationLoop() }
+    }
+
     private var preferenceRun: PreferenceRun?
 
     func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
@@ -319,6 +329,7 @@ final class PuzzleEngine {
         guidanceBonus = 0
         pendingTouch = nil
         roundID = round
+        if puzzle is MetaPuzzle { metaRun = MetaRun(round: round) }
         lastRemoteTime = 0
         lastSyncTime = 0
         remoteTelemetry = TelemetryPacket()
@@ -417,6 +428,7 @@ final class PuzzleEngine {
             if startHardwareLoop && !isSimulatorOverrideEnabled && puzzle.requiredCapabilities.contains(.microphone)
                 && !sensorHub.microphoneReady { return }
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            if puzzle is MetaPuzzle { soloTelemetry.localGesture = metaRun.result == .complete }
             if let event = pendingTouch {
                 pendingTouch = nil
                 if event.id == puzzle.id && event.stage == sessionState.stage && event.round == roundID {

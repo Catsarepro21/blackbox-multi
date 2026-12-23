@@ -1,10 +1,10 @@
 # Orbit
 
-An iOS 17+ game with 60 solo and 42 two-phone puzzles. Move your phone or change a setting to interact with the scene. Fly a kite through wind gates, pour sand by tilting, or catch a firefly as it lights up. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
+An iOS 17+ game with 63 solo and 42 two-phone puzzles. Move your phone or change a setting to interact with the scene. Fly a kite through wind gates, pour sand by tilting, or catch a firefly as it lights up. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
 
-Solo and Together each have one continuous map. Four constellations start open, including the first two former Nova groups. Existing solves, completed trios and prior unlocks carry over. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
+Solo and Together each have one continuous map. Five solo and four shared constellations start open, including the first two former Nova groups. Existing solves, completed trios and prior unlocks carry over. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
 
-The first three solo stars introduce tilt and banking. The six settings sequences are interleaved with motion and sound puzzles. With automatic clues on, small input icons appear after eight seconds. Direction hints follow and the question mark lights up after two minutes. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Tap the question mark once to see stage markers. Use the same 102-level build on both phones. Older builds use a different discovery version.
+The second solo trio explores sharing, reflection and time away from Orbit. The comet can be copied locally without sending it. Orbit accepts only a deliberate paste and never needs camera access for the mirror. The six settings sequences are interleaved with motion and sound puzzles. With automatic clues on, small input icons appear after eight seconds. Direction hints follow and the question mark lights up after two minutes. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Tap the question mark once to see stage markers. Use the same 105-level build on both phones. Older builds use a different discovery version.
 
 ## Together
 

@@ -93,6 +93,9 @@ struct DiscoveryInput {
     }
 
     func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
+        if let meta = puzzle as? MetaPuzzle {
+            return [Cue(meta.glyph, meta.action, 0, 1...1)]
+        }
         if let nova = puzzle as? NovaPuzzle {
             return nova.gates(state).filter { $0.partner == (!first && nova.mode == .coop) }
                 .map { $0.cue(a,b,state) }

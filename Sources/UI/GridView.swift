@@ -8,6 +8,7 @@ enum Orbit {
     // Each group introduces one input before combining it with others.
     static let soloOrder = [
         "kite", "keyhole", "paper-plane",
+        "dispatch", "looking-glass", "dormancy",
         "sundial", "blackout", "solo-contrast",
         "incline", "port", "keystone",
         "negative", "spectrum", "afterimage",

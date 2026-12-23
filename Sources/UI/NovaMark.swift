@@ -3,6 +3,9 @@ import SwiftUI
 /// Miniature line drawings on a five-by-five grid, shared by the sky and puzzle.
 enum NovaMark {
     private static let drawings: [String: [[Int]]] = [
+        "dispatch": [[11,2,13],[2,17],[10,20,24,14]],
+        "looking-glass": [[2,22],[6,10,16],[8,14,18]],
+        "dormancy": [[22,12,5,6,12,8,9,12],[20,24]],
         "kite": [[2,9,17,5,2],[2,17,23,24],[5,9]],
         "keyhole": [[2,8,13,18,23,21,16,11,6,2],[11,13]],
         "paper-plane": [[5,4,19,12,16,11,4],[11,12]],
