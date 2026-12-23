@@ -96,35 +96,16 @@ enum SoloCanvasRenderers {
         OrbitDraw.celestialBody(&ctx, center: tip, radius: 5.5, color: OrbitPalette.starlight, bloomScale: 2.2)
     }
 
-    // 3. Heartbeat: Luminous rhythmic pulse waveform across a dark oscilloscope horizon
+    // 3. Heartbeat: Three faceted chambers
     private static func drawHeartbeat(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let w = r.frame.width * 0.84
-        let left = r.center.x - w * 0.5
-        let covered = r.telemetry.isProximityCovered
-        let locked = r.isSolved ? 3 : r.state.stage
-
-        var wave = Path()
-        for i in 0...72 {
-            let frac = Double(i) / 72.0
-            let x = left + CGFloat(frac) * w
-            let beatPhase = (frac * 3.0 + r.time * 0.65).truncatingRemainder(dividingBy: 1.0)
-            let spike = exp(-pow((beatPhase - 0.5) * 15.0, 2)) * (covered ? 68.0 : 28.0)
-            let dip = -exp(-pow((beatPhase - 0.58) * 18.0, 2)) * (covered ? 24.0 : 10.0)
-            let y = r.center.y - CGFloat(spike + dip)
-            if i == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        let beat = r.telemetry.isProximityCovered ? 1.14 : 1.0 + 0.04*sin(r.time*7)
+        let heart = scene.at(0,0,0,beat)
+        let corners: [[Double]] = [[-99,-38,-66,-77,-29,-77,0,-45,0,5], [0,-45,29,-77,66,-77,99,-38,0,5], [-99,-38,0,5,99,-38,0,90]]
+        for (i,part) in corners.enumerated() {
+            heart.line(part,r.accent,1.8,fill:i < r.state.stage ? 0.85 : 0.09)
         }
-        OrbitDraw.luminousStroke(&ctx, path: wave, color: covered ? r.accent : r.accent.opacity(0.68), lineWidth: 2.0, glowOpacity: 0.24)
-
-        // 3 rhythmic pulse nodes
-        for i in 0..<3 {
-            let pt = CGPoint(x: r.center.x + CGFloat(i - 1) * 44, y: r.center.y + 62)
-            if i < locked {
-                OrbitDraw.celestialBody(&ctx, center: pt, radius: 7, color: r.accent, bloomScale: 2.4)
-            } else {
-                ctx.stroke(Path(ellipseIn: CGRect(x: pt.x - 7, y: pt.y - 7, width: 14, height: 14)),
-                           with: .color(OrbitPalette.starlight.opacity(0.32)), style: StrokeStyle(lineWidth: 1.2))
-            }
-        }
+        heart.light(0,4,6*beat)
     }
 
     // 4. Staircase: Atmospheric elevation layers rising through 3 altitude strata
@@ -268,39 +249,31 @@ enum SoloCanvasRenderers {
         }
     }
 
-    // 10. Volume Ladder: 3 stacked harmonic wave chambers (low -> mid -> high)
+    // 10. Volume Ladder: A climber and three ledges
     private static func drawVolumeLadder(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let locked = r.isSolved ? 3 : r.state.stage
-        let vol = OrbitDraw.clamp01(Double(r.telemetry.outputVolume))
-        let w = r.frame.width * 0.68
-
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        let height = 93-186*Double(r.telemetry.outputVolume)
         for i in 0..<3 {
-            let y = r.center.y + CGFloat(1 - i) * 56
-            let done = i < locked
-            let active = i == locked
-            let fill = done ? 1.0 : (active ? vol : 0.08)
-            let barRect = CGRect(x: r.center.x - w * 0.5, y: y - 9, width: w, height: 18)
-            ctx.stroke(Path(roundedRect: barRect, cornerRadius: 9), with: .color(OrbitPalette.starlight.opacity(0.22)), style: StrokeStyle(lineWidth: 1.0))
-            let fillRect = CGRect(x: barRect.minX, y: barRect.minY, width: max(18, w * CGFloat(fill)), height: 18)
-            ctx.fill(Path(roundedRect: fillRect, cornerRadius: 9), with: .color((done ? r.accent : r.accent.opacity(0.55))))
+            let y = 77-Double(i)*78
+            let side = i == 1 ? 1.0 : -1.0
+            scene.line([side*101,y,side*21,y,side*101,y+24],r.accent,1.6,fill:i <= r.state.stage ? 0.44 : 0.06)
         }
+        let jumper = scene.at(0,height)
+        jumper.line([0,-22,11,-4,0,6,-11,-4],.white,1.4,fill:0.42)
+        jumper.light(0,-6,6)
     }
 
-    // 11. Kinetic Jolt: High-energy seismic wave damping into a pure still line
+    // 11. Kinetic Jolt: Crystal shards break apart and reassemble
     private static func drawKineticJolt(_ ctx: inout GraphicsContext, _ r: RenderInput) {
-        let accel = OrbitDraw.clamp01(r.telemetry.userAccelerationMagnitude / 1.5)
-        let armed = r.state.stage >= 1 || r.isSolved
-        let span = r.frame.width * 0.80
-
-        var wave = Path()
-        for i in 0...64 {
-            let f = Double(i) / 64.0
-            let x = r.center.x - span * 0.5 + CGFloat(f) * span
-            let amp = (armed ? 8.0 : 12.0) + accel * 48.0
-            let y = r.center.y + CGFloat(sin(f * .pi * 9.0 + r.time * 14.0) * sin(f * .pi) * amp)
-            if i == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
+        let scene = Ink(ctx:ctx,color:r.accent).at(r.center.x,r.center.y,0,min(r.frame.width,r.frame.height)/310)
+        let force = min(1,r.telemetry.userAccelerationMagnitude*1.6)
+        let scatter = r.state.stage == 0 ? 0.18+force : max(force,1-r.state.phase)
+        for i in 0..<9 {
+            let ray = scene.at(0,0,Double(i)*2 * .pi/9)
+            let chip = ray.at(0,-scatter*Double(29+i*4),scatter*0.37)
+            chip.line([0,-7,-21,-64,21,-64],r.accent,1.5,fill:0.12+0.07*Double(i))
         }
-        OrbitDraw.luminousStroke(&ctx, path: wave, color: armed ? r.accent : OrbitPalette.coralPulse, lineWidth: 2.0, glowOpacity: 0.25)
+        scene.light(0,0,4+11*force)
     }
 
     // 12. Metronome: Twin harmonic oscillators syncing tilt to a live sweeping beat

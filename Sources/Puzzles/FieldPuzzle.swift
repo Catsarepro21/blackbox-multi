@@ -160,7 +160,7 @@ struct FieldPuzzle: CoopPuzzle {
     }
 
     static let levels: [FieldPuzzle] = [
-        .init("incline", .solo, "angle", "Raise the top edge about halfway to vertical.", 1.2,
+        .init("incline", .solo, "angle", "Raise the top edge about halfway to vertical to join the cliffs.", 1.2,
               .init(.pitch, 0.65...0.90)),
         .init("port", .solo, "rotate.left", "Tip left to pull back the comet. Swing right to release it.", 0.15,
               .init(.roll, -0.85 ... -0.55), .init(.pitch, -0.2...0.2)),

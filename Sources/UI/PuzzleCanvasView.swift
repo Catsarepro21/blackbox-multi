@@ -157,9 +157,7 @@ struct PuzzleCanvasView: View {
         OrbitDraw.celestialBody(&ctx, center: nodeA, radius: 11, color: accent, bloomScale: 2.6)
         OrbitDraw.celestialBody(&ctx, center: nodeB, radius: 11, color: OrbitPalette.solarAmber, bloomScale: 2.6)
 
-        if lock > 0.02 {
-            OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: r * 0.85, progress: lock, color: accent, lineWidth: 2.2)
-        }
+
     }
 
     // MARK: - 2. Equivalent Exchange (Complementary Energy Transfer)
@@ -203,9 +201,8 @@ struct PuzzleCanvasView: View {
                 }
             }
 
-            let sunR = r * CGFloat(0.18 + bright * 0.42)
+            let sunR = r * CGFloat(0.18 + bright * 0.42 + lock * 0.06)
             OrbitDraw.celestialBody(&ctx, center: center, radius: sunR, color: OrbitPalette.solarAmber, coreFraction: 0.56, bloomScale: 2.9, bloomIntensity: 0.18 + bright * 0.32)
-            OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: r * 1.08, progress: lock, color: accent)
 
         case .beta:
             // Thermal Sink: dimming core + crystallized low-power inverted prism
@@ -219,7 +216,6 @@ struct PuzzleCanvasView: View {
 
             let emberR = r * CGFloat(0.10 + bright * 0.46)
             OrbitDraw.celestialBody(&ctx, center: center, radius: emberR, color: OrbitPalette.starlight.opacity(0.25 + bright * 0.65), bloomScale: 2.2)
-            OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: r * 1.04, progress: lock, color: col)
         }
     }
 
@@ -252,7 +248,6 @@ struct PuzzleCanvasView: View {
             let occC = CGPoint(x: center.x + offset, y: center.y - offset * 0.42)
             let occR = coronaR * 0.93
             ctx.fill(Path(ellipseIn: CGRect(x: occC.x - occR, y: occC.y - occR, width: occR * 2, height: occR * 2)), with: .color(OrbitPalette.oledBlack))
-            OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: coronaR + 16, progress: lock, color: accent)
 
         case .beta:
             let mic = OrbitDraw.clamp01((Double(beta.micDecibels) + 60.0) / 60.0)
@@ -364,7 +359,6 @@ struct PuzzleCanvasView: View {
         let occR = r * 0.67
         ctx.fill(Path(ellipseIn: CGRect(x: center.x + shift - occR, y: center.y - shift * 0.4 - occR, width: occR * 2, height: occR * 2)), with: .color(OrbitPalette.oledBlack))
 
-        OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: r * 1.18, progress: lock, color: accent)
     }
 
     // MARK: - 6. Solo Polarity (Magnetic Dipole with Live Particle Trajectories)

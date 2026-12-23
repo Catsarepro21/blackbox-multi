@@ -87,6 +87,31 @@ final class NovaTests: XCTestCase {
         }
     }
 
+    func testSandPausesAndReverses() throws {
+        let sand = try XCTUnwrap(NovaPuzzle.all.first { $0.id == "hourglass" })
+        var state = PuzzleSessionState()
+        state.stage = 1
+        for pitch in [0.9, 0.9, 0.0] {
+            _ = sand.step(alpha: .init(pitch: pitch), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        }
+        XCTAssertEqual(state.stageElapsed, 0.2, accuracy: 0.001)
+        _ = sand.step(alpha: .init(pitch: -0.8), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        XCTAssertEqual(state.stageElapsed, 0.06, accuracy: 0.001)
+    }
+
+    func testFireflyNeedsAFreshCatch() throws {
+        let fly = try XCTUnwrap(NovaPuzzle.all.first { $0.id == "firefly" })
+        var state = PuzzleSessionState()
+        state.stage = 2
+        for _ in 0..<16 {
+            _ = fly.step(alpha: .init(isProximityCovered: true), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        }
+        XCTAssertEqual(state.stage, 2)
+        _ = fly.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        _ = fly.step(alpha: .init(isProximityCovered: true), beta: .init(), uwb: .empty, deltaTime: 0.1, state: &state)
+        XCTAssertEqual(state.stage, 3)
+    }
+
     func testEarlyScreenshotDoesNotCarryOver() throws {
         let exposure = try XCTUnwrap(NovaPuzzle.all.first { $0.id == "exposure" })
         var state = PuzzleSessionState()
@@ -109,6 +134,11 @@ final class NovaTests: XCTestCase {
                 let pair = step.split(separator: "/")
                 let a = sample(pair[0])
                 let b = pair.count == 2 ? sample(pair[1]) : a
+                if puzzle.id == "firefly" && index == 2 {
+                    while state.totalElapsed < 1.55 {
+                        _ = puzzle.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 1.0/15, state: &state)
+                    }
+                }
                 if puzzle.id == "exposure" && index == 1 {
                     while state.totalElapsed < 1.1 {
                         _ = puzzle.step(alpha: .init(), beta: .init(), uwb: .empty, deltaTime: 1.0/15, state: &state)

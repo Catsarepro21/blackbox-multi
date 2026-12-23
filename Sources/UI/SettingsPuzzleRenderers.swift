@@ -85,7 +85,6 @@ struct SettingsPuzzleRendererView: View {
         layer.fill(Path(ellipseIn: CGRect(x: radius * 0.28, y: -7, width: 14, height: 14)), with: .color(OrbitPalette.oledBlack))
         OrbitDraw.celestialBody(&layer, center: CGPoint(x: -radius * 0.35, y: 0), radius: 7, color: accent, bloomScale: 2.2)
 
-        OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: radius * 1.02, progress: progress, color: accent)
     }
 
     // 2. Scale (Dynamic Type): Golden-ratio expanding proportion reticles
@@ -135,7 +134,6 @@ struct SettingsPuzzleRendererView: View {
             let bar = CGRect(x: center.x - w * 0.5, y: y - 5, width: w, height: 10)
             ctx.fill(Path(roundedRect: bar, cornerRadius: 5), with: .color(active ? cellColor : OrbitPalette.starlight.opacity(0.12)))
         }
-        OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: radius * 1.08, progress: progress, color: cellColor)
     }
 
     // 4. Horizon (Brightness dip -> peak -> restore): Artificial solar horizon
@@ -162,33 +160,21 @@ struct SettingsPuzzleRendererView: View {
         OrbitDraw.celestialBody(&ctx, center: sunPos, radius: sunR, color: OrbitPalette.solarAmber, coreFraction: 0.55, bloomScale: 3.0, bloomIntensity: 0.20 + b * 0.25)
 
         OrbitDraw.astrolabeRing(&ctx, center: center, radius: radius * 1.12, color: accent.opacity(0.20), ticks: 12)
-        OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: radius * 1.12, progress: progress, color: accent)
     }
 
     // 5. Hush (Volume 0 -> gentle click -> 0): Plucked acoustic string
     private func drawHush(_ ctx: inout GraphicsContext, center: CGPoint, radius: CGFloat, step: Int, volume: Double, time: TimeInterval, progress: Double) {
-        let v = OrbitDraw.clamp01(volume)
-        let span = radius * 1.25
-        let amp = CGFloat(v * Double(radius) * 0.72)
-
-        for harmonic in 1...3 {
-            var wave = Path()
-            let steps = 48
-            for i in 0...steps {
-                let frac = Double(i) / Double(steps)
-                let x = center.x - span + CGFloat(frac) * span * 2.0
-                let env = sin(frac * .pi)
-                let y = center.y + CGFloat(sin(frac * .pi * Double(harmonic * 2) + time * Double(harmonic) * 3.0) * env) * amp / CGFloat(harmonic)
-                if i == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
-            }
-            OrbitDraw.luminousStroke(&ctx, path: wave, color: accent.opacity(harmonic == 1 ? 0.92 : 0.35), lineWidth: harmonic == 1 ? 1.9 : 1.0, glowOpacity: harmonic == 1 ? 0.22 : 0.08)
+        let mouth = Ink(ctx:ctx,color:accent).at(center.x,center.y,0,radius/112)
+        let gap = 3 + 52*volume
+        for sign in [-1.0,1] {
+            mouth.thread(-102,0,0,sign*gap*2,102,0,accent,3)
+            mouth.thread(-102,0,0,sign*(gap*2+34),102,0,accent.opacity(0.4),1.6)
         }
-
-        // End anchor nodes
-        for s in [-1.0, 1.0] {
-            OrbitDraw.celestialBody(&ctx, center: CGPoint(x: center.x + CGFloat(s) * span, y: center.y), radius: 4.5, color: OrbitPalette.starlight, bloomScale: 2.0)
+        for i in -4...4 {
+            let x = Double(i)*19
+            let h = gap*(1-x*x/10404)
+            mouth.line([x-4,-h,x+4,h],.white.opacity(1-volume*0.85),2)
         }
-        OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: radius * 1.05, progress: progress, color: accent)
     }
 
     // 6. Twilight (Dark -> Dim -> Bright Light): Celestial dusk-to-dawn hemisphere
@@ -212,7 +198,6 @@ struct SettingsPuzzleRendererView: View {
         let sunPos = CGPoint(x: center.x + radius * 0.28, y: center.y + radius * (0.28 - CGFloat(b) * 0.45))
         OrbitDraw.celestialBody(&ctx, center: sunPos, radius: CGFloat(10 + b * 10), color: OrbitPalette.solarAmber.opacity(sunAlpha), bloomScale: 2.8)
 
-        OrbitDraw.harmonicProgressArc(&ctx, center: center, radius: radius * 1.12, progress: progress, color: accent)
     }
 
     private func drawStepOrbit(_ ctx: inout GraphicsContext, center: CGPoint, step: Int, total: Int) {

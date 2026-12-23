@@ -144,9 +144,35 @@ struct NovaPuzzle: CoopPuzzle {
         }
         s.counter = (a.didTakeScreenshot ? 1 : 0) | (b.didTakeScreenshot ? 2 : 0)
         let aligned = fresh && cues.allSatisfy { $0.aligned }
+        let justCovered = a.isProximityCovered && !s.flagA
+        s.flagA = a.isProximityCovered
         let gap = cues.map { max(0, $0.band.lowerBound - $0.value, $0.value - $0.band.upperBound) }.max() ?? 1
         let instant = beat.gates.contains { $0.signal == .snap }
-        s.stageElapsed = aligned ? (instant ? beat.duration : s.stageElapsed + elapsed) : 0
+        switch (id, s.stage) {
+        case ("hourglass", 1):
+            // A level glass pauses. Tipping back pours the sand in reverse.
+            if aligned { s.stageElapsed += elapsed }
+            else if a.pitch < -0.2 { s.stageElapsed = max(0, s.stageElapsed - elapsed * 1.4) }
+        case ("breath", 1):
+            // The balloon keeps air through short gaps and leaks faster if overblown.
+            let rate = aligned ? 1.0 : (a.micDecibels > -17 ? -2 : -0.42)
+            s.stageElapsed = max(0, s.stageElapsed + elapsed * rate)
+        case ("firefly", 2):
+            s.stageElapsed = aligned && justCovered ? beat.duration : 0
+        case ("snowglobe", 2):
+            // Disturbances lift some settled snow, proportional to the impulse.
+            if aligned { s.stageElapsed += elapsed }
+            else if a.gravityZ > -0.65 { s.stageElapsed = 0 }
+            else { s.stageElapsed = max(0, s.stageElapsed - 5*elapsed*a.userAccelerationMagnitude) }
+        case ("kite", _), ("paper-plane", _), ("rudder", _), ("ratchet", _):
+            // Fly through gates or click through detents without stopping at each one.
+            s.stageElapsed = aligned ? beat.duration : 0
+        case ("drawbridge", 1), ("conductor", 0):
+            // Carry partial progress while the second player corrects their position.
+            s.stageElapsed = max(0, s.stageElapsed + elapsed * (aligned ? 1 : -0.6))
+        default:
+            s.stageElapsed = aligned ? (instant ? beat.duration : s.stageElapsed + elapsed) : 0
+        }
         s.phase = min(1, s.stageElapsed / beat.duration)
         if s.phase >= 1 {
             if s.stage == 0 {

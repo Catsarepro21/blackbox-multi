@@ -74,16 +74,23 @@ struct LevelScreen: View {
 
                 // Purpose-built puzzle artwork (full visual prominence)
                 ZStack {
-                    if let nova = puzzle as? NovaPuzzle {
-                        NovaCanvas(engine: engine, puzzle: nova, tint: tint)
-                    } else if let settings = puzzle as? SettingsPuzzle {
-                        SettingsPuzzleRendererView(engine: engine, puzzle: settings, accent: tint)
-                    } else if let field = puzzle as? FieldPuzzle {
-                        FieldPuzzleRendererView(engine: engine, puzzle: field, accent: tint)
-                    } else {
-                        PuzzleCanvasView(engine: engine, puzzle: puzzle)
-                            .environment(\.colorScheme, .dark)
+                    Group {
+                        if let nova = puzzle as? NovaPuzzle {
+                            NovaCanvas(engine: engine, puzzle: nova, tint: tint)
+                        } else if let settings = puzzle as? SettingsPuzzle {
+                            SettingsPuzzleRendererView(engine: engine, puzzle: settings, accent: tint)
+                        } else if let field = puzzle as? FieldPuzzle {
+                            FieldPuzzleRendererView(engine: engine, puzzle: field, accent: tint)
+                        } else {
+                            PuzzleCanvasView(engine: engine, puzzle: puzzle)
+                                .environment(\.colorScheme, .dark)
+                        }
+
                     }
+                    .saturation(1 + 0.4 * engine.progress)
+                    .scaleEffect(reduced ? 1 : 1 + 0.032 * engine.progress)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityValue(engine.waitingForPeer ? "Waiting for partner" : engine.progress.formatted(.percent))
 
                     if showCompletion {
                         CompletionAnimationView(
@@ -108,7 +115,7 @@ struct LevelScreen: View {
                 .contentShape(Rectangle())
                 // Minimal integrated bottom chrome (stages, mic consent, or subtle harmonic cues)
                 VStack(spacing: 8) {
-                    if puzzle.stageCount > 1 && !showCompletion {
+                    if guided && puzzle.stageCount > 1 && !showCompletion {
                         HStack(spacing: 7) {
                             ForEach(0..<puzzle.stageCount, id: \.self) { stage in
                                 let active = stage == engine.sessionState.stage
@@ -151,10 +158,6 @@ struct LevelScreen: View {
                             .padding(.horizontal, 24)
                     }
 
-                    // Subtle bottom harmonic lock pulse (replaces chunky progress ring)
-                    if !showCompletion {
-                        bottomProgressSpine
-                    }
                 }
                 .padding(.bottom, 16)
             }
@@ -187,31 +190,6 @@ struct LevelScreen: View {
     private func leave() {
         guard !showHint, engine.activePuzzleID == puzzle.id else { return }
         engine.exitPuzzle()
-    }
-
-    private var bottomProgressSpine: some View {
-        let p = OrbitDraw.clamp01(engine.progress)
-        return GeometryReader { geo in
-            let w = min(140, geo.size.width * 0.42)
-            let cx = geo.size.width * 0.5
-            ZStack {
-                Capsule()
-                    .fill(OrbitPalette.starlight.opacity(0.10))
-                    .frame(width: w, height: 2.5)
-                    .position(x: cx, y: 8)
-                if p > 0.005 {
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: max(4, w * p), height: 2.5)
-                        .shadow(color: tint.opacity(0.55), radius: 5)
-                        .position(x: cx, y: 8)
-                }
-            }
-        }
-        .frame(height: 16)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(engine.waitingForPeer ? "Waiting for partner" : (engine.isOccluded ? "Signal occluded" : "Hold progress"))
-        .accessibilityValue(engine.progress.formatted(.percent))
     }
 
     private func sampleAppearance() {

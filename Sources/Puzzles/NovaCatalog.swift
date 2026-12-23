@@ -44,17 +44,17 @@ extension NovaPuzzle {
             .init(0.4, .init(.face, -1.0, -0.9), .init(.shade, 0.58, 1.0)),
             .init(0.1, .init(.turn, -1.12, -0.46), .init(.snap, 1.0, 1.0))
         ]),
-        NovaPuzzle(id: "hourglass", mode: .solo, shape: 9, clue: "Point the top edge down to fill the glass. Raise it and keep it still for two seconds.", beats: [
+        NovaPuzzle(id: "hourglass", mode: .solo, shape: 9, clue: "Point the top edge down to fill the glass. Raise it and hold still to pour. Level it to pause or tip back to reverse.", beats: [
             .init(0.4, .init(.lift, -1.4, -0.55)),
             .init(2.0, .init(.lift, 0.65, 1.45), .init(.still, 0.0, 0.09))
         ]),
-        NovaPuzzle(id: "firefly", mode: .solo, shape: 10, clue: "Cover and uncover the top sensor. Catch the next light by covering during the bright arc, then let go.", beats: [
+        NovaPuzzle(id: "firefly", mode: .solo, shape: 10, clue: "Cover and uncover the top sensor. Cover just as the firefly lights up between the leaves, then let go. If you miss, uncover and try again.", beats: [
             .init(0.2, .init(.veil, 1.0, 1.0)),
             .init(0.2, .init(.veil, 0.0, 0.0)),
             .init(0.1, .init(.pulse, 0.35, 0.68), .init(.veil, 1.0, 1.0)),
             .init(0.2, .init(.veil, 0.0, 0.0))
         ]),
-        NovaPuzzle(id: "exposure", mode: .solo, shape: 11, clue: "Settle face up. Take a screenshot as the orbiting bead crosses the highlighted arc.", beats: [
+        NovaPuzzle(id: "exposure", mode: .solo, shape: 11, clue: "Settle face up. Take a screenshot while the comet is inside the viewfinder.", beats: [
             .init(0.3, .init(.face, -1.0, -0.9)),
             .init(0.1, .init(.pulse, 0.25, 0.65), .init(.snap, 1.0, 1.0))
         ]),
@@ -73,7 +73,7 @@ extension NovaPuzzle {
             .init(0.3, .init(.shade, 0.6, 1.0), .init(.veil, 0.0, 0.0)),
             .init(0.2, .init(.shade, 0.6, 1.0), .init(.veil, 1.0, 1.0))
         ]),
-        NovaPuzzle(id: "breath", mode: .solo, shape: 15, clue: "Start quiet, sustain a soft hum inside the band, then let the room fall silent.", beats: [
+        NovaPuzzle(id: "breath", mode: .solo, shape: 15, clue: "Start quiet, inflate the balloon with a soft hum, then let the room fall silent.", beats: [
             .init(0.4, .init(.hush, -120.0, -44.0)),
             .init(0.9, .init(.hush, -43.0, -17.0)),
             .init(0.4, .init(.hush, -120.0, -44.0))

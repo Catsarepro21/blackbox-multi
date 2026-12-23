@@ -56,10 +56,6 @@ struct FieldPuzzleRendererView: View {
                     OrbitDraw.astrolabeRing(&context, center: center, radius: R, color: accent.opacity(0.6), ticks: 12)
                 }
 
-                // Integrated outer progress ring only when actively locking
-                if progress > 0.01 {
-                    OrbitDraw.harmonicProgressArc(&context, center: center, radius: R * 1.15, progress: progress, color: accent, lineWidth: 2.0)
-                }
             }
         }
         .modifier(TwoFingerLongPressModifier(minimumPressDuration: 0.75) { engine.exitPuzzle() })
@@ -67,36 +63,25 @@ struct FieldPuzzleRendererView: View {
 
     // MARK: - 9 Solo Field Puzzles
 
-    // 1. Incline: Rising inclinometer beam locking into a 45° celestial cradle
+    // 1. Incline: Lift a floating island into the missing arch
     private func drawIncline(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, p: Double) {
-        let pivot = CGPoint(x: c.x - r * 0.62, y: c.y + r * 0.42)
-        let arm = r * 1.32
-
-        // Protractor quadrant arc
-        var arc = Path()
-        arc.addArc(center: pivot, radius: arm, startAngle: .radians(-.pi * 0.5), endAngle: .radians(0), clockwise: false)
-        ctx.stroke(arc, with: .color(OrbitPalette.starlight.opacity(0.18)), style: StrokeStyle(lineWidth: 1.0))
-
-        // Target angular cradle (0.65...0.90 rad)
-        var zone = Path()
-        zone.addArc(center: pivot, radius: arm, startAngle: .radians(-0.90), endAngle: .radians(-0.65), clockwise: false)
-        OrbitDraw.luminousStroke(&ctx, path: zone, color: accent.opacity(0.65), lineWidth: 5.0, glowOpacity: 0.20)
-
-        // Baseline
-        var base = Path()
-        base.move(to: pivot)
-        base.addLine(to: CGPoint(x: pivot.x + arm, y: pivot.y))
-        ctx.stroke(base, with: .color(OrbitPalette.starlight.opacity(0.28)), style: StrokeStyle(lineWidth: 1.0))
-
-        // Live pitch beam
-        let angle = max(-0.15, min(1.55, a.pitch))
-        let tip = CGPoint(x: pivot.x + CGFloat(cos(angle)) * arm, y: pivot.y - CGFloat(sin(angle)) * arm)
-        var beam = Path()
-        beam.move(to: pivot)
-        beam.addLine(to: tip)
-        OrbitDraw.luminousStroke(&ctx, path: beam, color: accent, lineWidth: 2.2, glowOpacity: 0.24)
-        OrbitDraw.celestialBody(&ctx, center: tip, radius: 7.5 + CGFloat(p) * 3, color: accent, bloomScale: 2.5)
-        ctx.fill(Path(ellipseIn: CGRect(x: pivot.x - 4, y: pivot.y - 4, width: 8, height: 8)), with: .color(OrbitPalette.starlight))
+        let scene = Ink(ctx:ctx,color:accent).at(c.x,c.y,0,r/124)
+        let y = max(-94, min(97, (0.775-a.pitch)*121))
+        for side in [-1.0,1] {
+            let wall = scene.at(side*101,0)
+            wall.line([-side*52,0,side*36,0,side*48,41,side*19,88,-side*18,45],accent.opacity(0.65),1.4,fill:0.12)
+            wall.line([-side*52,0,-side*21,19,side*36,0],accent.opacity(0.52))
+            wall.light(-side*51,0,4+p*4)
+        }
+        let island = scene.at(0,y)
+        island.line([-43,0,43,0,20,27,0,44,-27,22],accent,1.7,fill:0.32)
+        island.line([-43,0,43,0],.white,3)
+        island.line([0,-45,11,-27,0,-9,-11,-27],.white,1,fill:0.3+0.65*p)
+        island.light(0,-27,4+p*6)
+        if abs(y) > 15 {
+            let direction = y > 0 ? -1.0 : 1.0
+            scene.at(0,y+direction*66).line([-9,0,0,direction*8,9,0],accent.opacity(0.7),2)
+        }
     }
 
     private func drawPort(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, state: PuzzleSessionState) {
@@ -505,26 +490,19 @@ struct FieldPuzzleRendererView: View {
         OrbitDraw.luminousStroke(&ctx, path: lantern, color: bCol, lineWidth: 1.6, glowOpacity: 0.20)
     }
 
-    // 16. Crossfade: Dual harmonic equalizer (A dim + half-vol wave, B bright + silent beam)
+    // 16. Crossfade: Paired folding fans
     private func drawCrossfade(_ ctx: inout GraphicsContext, c: CGPoint, r: CGFloat, a: TelemetryPacket, b: TelemetryPacket, role: PlayerRole, p: Double, t: TimeInterval) {
-        let la = OrbitDraw.clamp01(Double(a.screenBrightness))
-        let va = OrbitDraw.clamp01(Double(a.outputVolume))
-        let lb = OrbitDraw.clamp01(Double(b.screenBrightness))
-        let vb = OrbitDraw.clamp01(Double(b.outputVolume))
-
-        // Upper channel (Alpha) & lower channel (Beta)
-        for (idx, light, vol, isLocal) in [(0, la, va, role == .alpha), (1, lb, vb, role == .beta)] {
-            let yBase = c.y + (idx == 0 ? -r * 0.42 : r * 0.42)
-            let col = isLocal ? accent : OrbitPalette.starlight.opacity(0.72)
-            var wave = Path()
-            for s in 0...40 {
-                let frac = Double(s) / 40.0
-                let x = c.x - r * 0.92 + CGFloat(frac) * r * 1.84
-                let y = yBase + CGFloat(sin(frac * .pi * 4.0 + t * 3.0) * sin(frac * .pi) * vol * 26.0)
-                if s == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
+        let scene = Ink(ctx:ctx,color:accent).at(c.x,c.y,0,r/128)
+        for first in [true,false] {
+            let sample = first ? a : b
+            let tone = (role == .alpha) == first ? accent : Color.white
+            let fan = scene.at(first ? -42 : 42, first ? -9 : 9, first ? 0 : .pi)
+            let opening = 0.07 + 1.12*Double(sample.outputVolume)
+            for i in -4...4 {
+                let blade = fan.at(0,0,Double(i)*opening/4)
+                blade.line([0,0,-8,-100,8,-100],tone.opacity(0.54),1,fill:0.12+Double(sample.screenBrightness)*0.88)
             }
-            OrbitDraw.luminousStroke(&ctx, path: wave, color: col, lineWidth: 1.8, glowOpacity: 0.20)
-            OrbitDraw.celestialBody(&ctx, center: CGPoint(x: c.x - r * 0.92 + CGFloat(light) * r * 1.84, y: yBase), radius: 7, color: col, bloomScale: 2.3)
+            fan.light(0,0,6,tone)
         }
     }
 
