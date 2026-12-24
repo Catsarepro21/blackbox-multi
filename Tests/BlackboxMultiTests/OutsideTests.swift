@@ -5,8 +5,8 @@ import SwiftUI
 final class OutsideTests: XCTestCase {
     typealias T = TelemetryPacket
     func testEveryReworkedStarResistsIdleInput() {
-        XCTAssertEqual(OutsidePuzzle.entries.count,73)
-        XCTAssertEqual(Set(OutsidePuzzle.entries.map(\.clue)).count,73)
+        XCTAssertEqual(OutsidePuzzle.entries.count,79)
+        XCTAssertEqual(Set(OutsidePuzzle.entries.map(\.clue)).count,79)
         for puzzle in OutsidePuzzle.entries {
             XCTAssertTrue(PuzzleRegistry.puzzle(for:puzzle.id) is OutsidePuzzle)
             var state = PuzzleSessionState()
@@ -223,6 +223,43 @@ extension OutsideTests {
             XCTAssertEqual(run.done,ready)
             XCTAssertFalse(run.aligned("hourglass"))
         }
+    }
+
+    func testOnlyTheReflectionCanLiftTheSun() {
+        var sky = HorizonRun()
+        let goal = CGPoint(x:HorizonRun.socket.x,y:-HorizonRun.socket.y)
+        sky.begin(sky.sun,at:10)
+        sky.move(goal)
+        sky.release()
+        XCTAssertFalse(sky.solved)
+        XCTAssertNotNil(sky.ripple)
+        sky.begin(sky.reflection,at:11)
+        sky.move(CGPoint(x:12,y:82))
+        XCTAssertEqual(sky.sun,CGPoint(x:12,y:-82))
+        sky.release()
+        XCTAssertFalse(sky.solved)
+        sky.begin(sky.reflection,at:12)
+        sky.move(goal)
+        XCTAssertTrue(sky.aligned)
+        XCTAssertFalse(sky.solved)
+        sky.endTouch()
+        XCTAssertFalse(sky.solved)
+        sky.begin(sky.reflection,at:13)
+        sky.release()
+        XCTAssertTrue(sky.solved)
+    }
+
+    func testReflectionStaysReachableAndPreservesFingerOffset() {
+        var sky = HorizonRun()
+        let p = sky.reflection
+        sky.begin(CGPoint(x:p.x+14,y:p.y),at:0)
+        sky.move(CGPoint(x:14,y:64))
+        XCTAssertEqual(sky.sun.x,0,accuracy:0.01)
+        sky.move(CGPoint(x:600,y:-480))
+        XCTAssertEqual(sky.reflection,CGPoint(x:115,y:32))
+        sky.release()
+        sky.begin(sky.reflection,at:1)
+        XCTAssertTrue(sky.holding)
     }
 
     func testFirstTrioAndEchoSignals() {

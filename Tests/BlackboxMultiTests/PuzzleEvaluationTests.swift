@@ -9,7 +9,7 @@ final class PuzzleEvaluationTests: XCTestCase {
         let ids = allPuzzles.map(\.id)
 
         XCTAssertEqual(Set(ids).count, ids.count, "PuzzleRegistry must not contain duplicate puzzle IDs")
-        XCTAssertEqual(PuzzleRegistry.soloPuzzles.count, 63)
+        XCTAssertEqual(PuzzleRegistry.soloPuzzles.count, 69)
         XCTAssertEqual(PuzzleRegistry.coopPuzzles.count, 42)
 
         XCTAssertEqual(PuzzleRegistry.puzzle(for: "tether")?.mode, .coop)

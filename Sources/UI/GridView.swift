@@ -28,7 +28,7 @@ enum Orbit {
         "solo-polarity", "north-star", "flux-sweep",
         "umbilical", "snowglobe", "pinhole",
         "anchor", "staircase", "morse-dash"
-    ]
+    ] + OutsidePuzzle.discoveries.map(\.id)
 
     static let duoOrder = [
         "twins", "bookends", "waltz",

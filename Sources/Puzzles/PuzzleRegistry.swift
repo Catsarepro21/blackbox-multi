@@ -21,7 +21,7 @@ enum PuzzleRegistry {
     static let all: [any CoopPuzzle] = originals.map { puzzle -> any CoopPuzzle in
         if let outside = OutsidePuzzle.index[puzzle.id] { return outside }
         return puzzle
-    }
+    } + OutsidePuzzle.discoveries.map { $0 as any CoopPuzzle }
 
     static var coopPuzzles: [any CoopPuzzle] {
         all.filter { $0.mode == .coop }

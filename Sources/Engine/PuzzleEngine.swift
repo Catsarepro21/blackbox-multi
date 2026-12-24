@@ -143,6 +143,7 @@ final class PuzzleEngine {
     func setWelcomeMotionActive(_ active: Bool) {
         guard activePuzzleID == nil, startHardwareLoop else { return }
         if active {
+            hapticEngine.prepare()
             sensorHub.activate(.motion)
         } else {
             sensorHub.deactivateAll()
@@ -151,12 +152,32 @@ final class PuzzleEngine {
 
     func playWelcomeChime(stage: Int = 1) {
         hapticEngine.playWarmthDetent(level: min(3, max(1, stage + 2)))
-        playTone(.stage(stage))
+        playTourCue(.stage(stage))
     }
 
     func playWelcomeComplete() {
         hapticEngine.playCrownBurst()
-        playTone(.solve(streak: 0, crown: true))
+        playTourCue(.solve(streak: 0, crown: true))
+    }
+
+    private func playTourCue(_ cue: OrbitTone.Cue) {
+        guard activePuzzleID == nil, !isOnboarded, startHardwareLoop,
+              !isSimulatorOverrideEnabled, userDefaults.object(forKey:"orbit.sound") as? Bool != false else { return }
+        tone.play(cue:cue)
+    }
+
+    func leaveWelcome(_ beat: OrbitWelcomeBeat, skipped: Bool = false) {
+        guard !isOnboarded, activePuzzleID == nil else { return }
+        if exploringTogether { stopPairing() }
+        setWelcomeMotionActive(false)
+        completeOnboarding(skipped:true)
+        guard !skipped, beat == .pinchToSky else { return }
+        // Both sockets were earned during the tour. No second playthrough.
+        if solvedIDs.insert(FirstLight.id).inserted {
+            solveStreak += 1
+            persistSolvedIDs()
+        }
+        welcomeStar = !solvedIDs.contains("paper-plane")
     }
 
     static func warmthBucket(for closeness: Double) -> Int {

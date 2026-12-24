@@ -15,7 +15,21 @@ struct OutsidePuzzle: CoopPuzzle {
     var requiredCapabilities: SensorCapability { alpha.union(beta) }
     func requiredCapabilities(for role: PlayerRole) -> SensorCapability { role == .alpha ? alpha : beta }
 
-    static let entries: [OutsidePuzzle] = [
+    static let discoveries: [OutsidePuzzle] = [
+        .init(id:"breathing-room",mode:.solo,glyph:"keyboard",alpha:[],beta:[],action:"arrow.left.and.right",
+              clue:"Tap the field. Give the two planets space by pressing the space bar three times. Delete any letters.",stageCount:1),
+        .init(id:"lost-property",mode:.solo,glyph:"questionmark.circle",alpha:[],beta:[],action:"eye",
+              clue:"One of the symbols is hiding in the clue card. Remember the gold symbol beside the title, close the card and tap its twin.",stageCount:1),
+        .init(id:"counterclock",mode:.solo,glyph:"clock",alpha:[],beta:[],action:"arrow.counterclockwise",
+              clue:"One clock runs backwards. Touch its face to stop it.",stageCount:1),
+        .init(id:"silk-road",mode:.solo,glyph:"pencil.tip",alpha:[],beta:[],action:"hand.draw",
+              clue:"Draw every thread in one stroke without retracing. Start at either gold point. Lift to start over.",stageCount:1),
+        .init(id:"split-eclipse",mode:.solo,glyph:"circle.lefthalf.filled",alpha:[],beta:[],action:"rotate.right",
+              clue:"Turn the loose half with two fingers until the edges meet and the gold dots touch. Release to seal it.",stageCount:1),
+        .init(id:"buried-light",mode:.solo,glyph:"wave.3.right",alpha:[],beta:[],action:"hand.draw",
+              clue:"Sweep a finger across the dark disc. Follow the strengthening light and taps. Lift when the gold rings meet.",stageCount:1)
+    ]
+    static let entries: [OutsidePuzzle] = discoveries + [
         .init(id:"heartbeat", mode:.solo, glyph:"heart", alpha:[], beta:[], action:"hand.tap",
               clue:"Hold the heart. Count the pulses you feel or see. Release and tap back that many beats, then wait a second.", stageCount:1),
         .init(id:"horizon-spin", mode:.solo, glyph:"rotate.right", alpha:[], beta:[], action:"keyboard",
@@ -52,8 +66,8 @@ struct OutsidePuzzle: CoopPuzzle {
               clue:"When Orbit goes inactive the veil lifts. Peek in the app switcher, then return and select the missing shape. Hold the eye for another peek.", stageCount:1),
         .init(id:"switch-hush", mode:.solo, glyph:"speaker.slash", alpha:[], beta:[], action:"keyboard",
               clue:"Answer without making a sound. Type the muted speaker emoji into the empty bubble.", stageCount:1),
-        .init(id:"switch-horizon", mode:.solo, glyph:"rectangle.portrait.rotate", alpha:.motion, beta:[], action:"iphone",
-              clue:"Put the horizon on a real edge. Hold the phone in landscape. If the sun does not move, try the other side. Once it moves, reverse sides.", stageCount:1),
+        .init(id:"switch-horizon", mode:.solo, glyph:"sunrise", alpha:[], beta:[], action:"hand.draw",
+              clue:"Touch the broken reflection below the waterline. Drag it down and across to lift the sun into the empty halo, then let go.", stageCount:1),
         .init(id:"pendulum", mode:.solo, glyph:"clock", alpha:[], beta:[], action:"hand.tap",
               clue:"Catch the swinging light in either socket with a tap, then catch it in the opposite socket.", stageCount:1),
         .init(id:"coin-flip", mode:.solo, glyph:"circle", alpha:.motion, beta:[], action:"hand.tap",

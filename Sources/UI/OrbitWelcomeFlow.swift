@@ -31,14 +31,14 @@ struct OrbitWelcomeFlow: View {
     static func dodgeMessage(forTapCount count: Int) -> String {
         switch count {
         case ...0: return ""
-        case 1: return "No touching."
-        case 2: return "Seriously. Move your phone."
-        default: return "Tip your phone sideways."
+        case 1: return "Try tilting."
+        case 2: return "Tilt or drag sideways."
+        default: return "Slide the star into a ring."
         }
     }
 
     static func directionalProgress(roll: Double, dragX: Double, targetSign: Double) -> Double {
-        let tilt = (roll * targetSign) / 0.56
+        let tilt = abs(dragX) > 2 ? 0 : (roll * targetSign) / 0.56
         let drag = (dragX * targetSign) / 88.0
         return min(1.0, max(0.0, max(tilt, drag)))
     }
@@ -55,7 +55,8 @@ struct OrbitWelcomeFlow: View {
     }
 
     var body: some View {
-        let active = !reduced && scenePhase == .active && !finishing
+        let sampling = scenePhase == .active && !finishing
+        let active = sampling && !reduced
         ZStack {
             OrbitPalette.oledBlack.ignoresSafeArea()
             OrbitStarfield(
@@ -66,12 +67,12 @@ struct OrbitWelcomeFlow: View {
             )
             .ignoresSafeArea()
 
-            TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced), paused: !active)) { timeline in
-                let now = active ? timeline.date.timeIntervalSinceReferenceDate : beatStartedAt
+            TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion:false,idle:reduced), paused: !sampling)) { timeline in
+                let now = sampling ? timeline.date.timeIntervalSinceReferenceDate : beatStartedAt
                 let elapsed = max(0, now - beatStartedAt)
-                let roll = active ? engine.visualLocal.roll : 0
+                let roll = sampling ? FirstLight.displacement(engine.visualLocal)*0.56 : 0
                 let recoilAge = now - recoilAt
-                let recoilOffset = (recoilAge >= 0 && recoilAge < 0.45)
+                let recoilOffset = (!reduced && recoilAge >= 0 && recoilAge < 0.45)
                     ? sin(recoilAge * 36) * exp(-recoilAge * 7.5) * 18.0 * recoilSign
                     : 0.0
 
@@ -83,7 +84,7 @@ struct OrbitWelcomeFlow: View {
                         drawScene(
                             &context,
                             size: size,
-                            time: now,
+                            time: reduced ? 0 : now,
                             elapsed: elapsed,
                             visualX: visualX,
                             progress: eval.progress,
@@ -113,7 +114,7 @@ struct OrbitWelcomeFlow: View {
                             Spacer()
                             Button {
                                 engine.playStarTap()
-                                engine.beginFirstLight()
+                                engine.leaveWelcome(beat,skipped:true)
                             } label: {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 13, weight: .light))
@@ -273,14 +274,14 @@ struct OrbitWelcomeFlow: View {
     }
 
     private func completeIntoSky() {
-        guard !finishing else { return }
+        guard !finishing, beat == .pinchToSky else { return }
         finishing = true
         engine.playWelcomeComplete()
         withAnimation(reduced ? nil : .easeInOut(duration: 0.34)) {
             pinchScale = 0.55
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduced ? 0.05 : 0.32)) {
-            engine.beginFirstLight()
+            engine.leaveWelcome(beat)
         }
     }
 
@@ -295,7 +296,7 @@ struct OrbitWelcomeFlow: View {
                         .foregroundStyle(tapCount >= 2 ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.85))
                         .transition(.opacity)
                 } else if elapsed > 3.2 {
-                    Text("No buttons here.")
+                    Text("Tilt or slide.")
                         .font(.subheadline.weight(.regular))
                         .foregroundStyle(OrbitPalette.dimStarlight)
                         .transition(.opacity)

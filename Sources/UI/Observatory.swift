@@ -82,6 +82,7 @@ struct Observatory: View {
                     .padding(18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     HStack(spacing: 18) {
                         Button {
+                            if engine.exploringTogether { engine.stopPairing() }
                             dismiss()
                             engine.resetOnboarding()
                         } label: {
@@ -97,6 +98,18 @@ struct Observatory: View {
                                 .font(.subheadline.weight(.medium))
                                 .foregroundStyle(OrbitPalette.celestialCyan)
                                 .frame(minHeight:44)
+                        }
+                    }
+                    HStack(spacing:0) {
+                        ForEach(OutsidePuzzle.discoveries,id:\.id) { star in
+                            Button {
+                                if engine.exploringTogether { engine.stopPairing() }
+                                engine.enterPuzzle(star.id)
+                            } label: {
+                                Image(systemName:star.glyph)
+                                    .foregroundStyle(engine.solvedIDs.contains(star.id) ? OrbitPalette.solarAmber : Orbit.tint(star))
+                                    .frame(width:44,height:44)
+                            }.accessibilityLabel(star.levelTitle)
                         }
                     }
                     Button("Reset progress", role: .destructive) { reset = true }

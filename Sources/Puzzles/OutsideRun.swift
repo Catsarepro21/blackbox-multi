@@ -87,7 +87,7 @@ struct OutsideRun {
     var time = 0.0
     var sampledAt = 0.0
     static let animated: Set<String> = [
-        "kite","sundial","incline","switch-horizon",
+        "kite","sundial","incline",
         "pendulum","solo-stillness","hourglass","switch-twilight","metronome","umbilical","firefly","echo-clap"
     ]
 
@@ -217,9 +217,6 @@ struct OutsideRun {
                 value = (a.pitch-mark)/0.524
                 done = abs(value-1) < 0.13
             }
-        case "switch-horizon":
-            if abs(a.roll+1.57) < 0.33 { step = 1 }
-            done = step == 1 && abs(a.roll-1.57) < 0.33
         case "coin-flip":
             guard choice != 0 else { return }
             if a.gravityZ > 0.75 { latched = true }

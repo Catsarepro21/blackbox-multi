@@ -98,9 +98,9 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertEqual(OrbitWelcomeBeat.pinchToSky.next, .pinchToSky)
 
         XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 0), "")
-        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 1), "No touching.")
-        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 2), "Seriously. Move your phone.")
-        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 4), "Tip your phone sideways.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 1), "Try tilting.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 2), "Tilt or drag sideways.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 4), "Slide the star into a ring.")
 
         XCTAssertEqual(OrbitWelcomeFlow.directionalProgress(roll: 0, dragX: 0, targetSign: 1), 0, accuracy: 0.001)
         XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.directionalProgress(roll: 0.55, dragX: 0, targetSign: 1), 0.86)

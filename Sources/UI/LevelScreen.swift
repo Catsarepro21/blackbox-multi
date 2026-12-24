@@ -82,7 +82,8 @@ struct LevelScreen: View {
                     Spacer()
 
                     Button {
-                        if guided {
+                        if puzzle.id == "lost-property" { engine.outside.seen = true }
+                        if guided || puzzle.id == "lost-property" {
                             revealSolution = false
                             withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.86)) {
                                 showHint = true
@@ -250,8 +251,8 @@ struct LevelScreen: View {
             if showHint {
                 ClueOverlayView(
                     title: puzzle.levelTitle,
-                    glyph: Orbit.icon(puzzle),
-                    tint: tint,
+                    glyph: puzzle.id == "lost-property" ? DiscoveryScenes.symbols[engine.outside.shape] : Orbit.icon(puzzle),
+                    tint: puzzle.id == "lost-property" ? OrbitPalette.solarAmber : tint,
                     cues: engine.cues(for: puzzle),
                     solution: solution,
                     revealed: $revealSolution,

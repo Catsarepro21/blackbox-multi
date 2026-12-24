@@ -4,13 +4,13 @@ import XCTest
 @testable import BlackboxMulti
 
 /// Renders comprehensive visual QA contact sheets via scene-attached UIWindow + UIHostingController
-/// covering onboarding, 2D constellation zoom levels, multiplayer states, all 105 puzzles,
+/// covering onboarding, 2D constellation zoom levels, multiplayer states, all 111 puzzles,
 /// intermediate puzzle states, multi-frame completion animations, small/large iPhone layouts, and Reduce Motion.
 @MainActor
 final class ScreenSnapshotTests: XCTestCase {
     private let outputDir = URL(fileURLWithPath: "/tmp/blackbox-snapshots")
 
-    func testRenderAllScreensAndAll105Puzzles() throws {
+    func testRenderAllScreensAndAll111Puzzles() throws {
         try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
         let player = PuzzleEngine(startHardwareLoop: false)
@@ -28,6 +28,16 @@ final class ScreenSnapshotTests: XCTestCase {
                 size:size,label:"Star Letter")
         }
         try writeRowSheet(images:letters,itemSize:size,title:"SEAL",filename:"letter.png")
+        let reflection = try [-66.0,8.0,66.0].map { x in
+            var sky = HorizonRun()
+            if x > -66 {
+                sky.begin(sky.reflection,at:0)
+                sky.move(CGPoint(x:x,y:x == 66 ? 103 : 74))
+            }
+            return try renderHostedView(ReflectionView(engine:player,preview:sky).background(Color.black),
+                                        size:size,label:"Horizon")
+        }
+        try writeRowSheet(images:reflection,itemSize:size,title:"HORIZON",filename:"horizon.png")
         let flight = PaperFlight(start:0)
         let escaped = ZStack {
             GridView(engine:player,initialZoom:1,initialCameraWorld:.zero)
@@ -66,9 +76,13 @@ final class ScreenSnapshotTests: XCTestCase {
 
         // 4. Solo puzzles
         let solo = PuzzleRegistry.soloPuzzles
-        XCTAssertEqual(solo.count, 63)
+        XCTAssertEqual(solo.count, 69)
         try renderPuzzleSheet(puzzles: Array(solo.prefix(18)), title: "SOLO 01-18", filename: "solo_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(18).prefix(18)), title: "SOLO 19-36", filename: "solo_puzzles_2.png")
+
+        try renderPuzzleSheet(puzzles:Array(solo.suffix(6)), title:"DISCOVERIES",filename:"discoveries.png")
+        let welcome = try renderHostedView(OrbitWelcomeFlow(engine:player),size:size,label:"Welcome")
+        try writeRowSheet(images:[welcome],itemSize:size,title:"WELCOME",filename:"welcome.png")
 
         // 5. Co-op puzzles
         let coop = PuzzleRegistry.coopPuzzles
@@ -76,7 +90,7 @@ final class ScreenSnapshotTests: XCTestCase {
         try renderPuzzleSheet(puzzles: Array(coop.prefix(15)), title: "COOP 01-15", filename: "coop_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(coop.dropFirst(15).prefix(15)), title: "COOP 16-30", filename: "coop_puzzles_2.png")
 
-        try renderPuzzleSheet(puzzles: Array(solo.suffix(3)), title: "META", filename: "meta.png")
+        try renderPuzzleSheet(puzzles: Array(solo.dropFirst(60).prefix(3)), title: "META", filename: "meta.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(36).prefix(12)), title: "NOVA SOLO 01-12", filename: "nova_1.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(48).prefix(12)), title: "NOVA SOLO 13-24", filename: "nova_2.png")
         try renderPuzzleSheet(puzzles: Array(coop.prefix(21)), title: "PARTNER 01-21", filename: "partner_1.png", guest:true)
@@ -179,7 +193,7 @@ final class ScreenSnapshotTests: XCTestCase {
         try writeRowSheet(images: imgs, itemSize: phoneSize, title: "MULTIPLAYER STATES (SEARCHING / CONNECTING / CONNECTED / INTERRUPTED)", filename: filename)
     }
 
-    // MARK: - 4 & 5. All 105 Puzzles
+    // MARK: - 4 & 5. All 111 Puzzles
 
     private func renderPuzzleSheet(puzzles: [any CoopPuzzle], title: String, filename: String, guest: Bool = false) throws {
         let columns = 5

@@ -22,6 +22,9 @@ struct OutsideCanvas: View {
             switch id {
             case "shutter","solo-contrast","spectrum": PrintView(engine:engine,id:id)
             case "gravity-well": GravityWell(engine:engine,tint:tint)
+            case "breathing-room","lost-property","counterclock","silk-road","split-eclipse","buried-light":
+                DiscoveryScenes(engine:engine,id:id,tint:tint)
+            case "switch-horizon": ReflectionView(engine:engine)
             case "keyhole": OnboardingView(engine:engine)
             case "fold": LetterView(engine:engine)
             case "switch-hush","whisper-shout","volume-ladder","horizon-spin": keyboard

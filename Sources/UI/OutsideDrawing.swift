@@ -91,12 +91,6 @@ extension OutsideCanvas {
             ghost.line([18,0,95,0,95,13,78,13,78,6],.orange,5)
             d.line([0,4,0,31],white,6)
             d.at(0,0,0,0.76).line([0,-110,83,0,0,110,-83,0,0,-110],faint)
-        case "switch-horizon":
-            let f = d.at(0,0,-sample.roll)
-            f.line([-120,0,120,0],nil,3)
-            f.light(29,-20,17)
-            d.box(0,0,120,218,20,white,0)
-            d.light(r.step == 0 ? -60 : 60,0,6)
         case "pendulum":
             let x = 100*r.swing
             d.line([0,-110,x,42])
