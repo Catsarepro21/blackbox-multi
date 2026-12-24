@@ -297,7 +297,6 @@ final class PuzzleEngine {
     @ObservationIgnored private let tone = OrbitTone()
     @ObservationIgnored private var guidance = OrbitGuidance()
     private(set) var guidanceBonus = 0
-        lastWarmthBucket = 0
     private(set) var solveStreak = 0
         lastWarmthBucket = 0
     @ObservationIgnored private var lastWarmthBucket = 0
@@ -433,6 +432,7 @@ final class PuzzleEngine {
         interrupted = nil
         guidance = OrbitGuidance()
         guidanceBonus = 0
+        lastWarmthBucket = 0
         pendingTouch = nil
         roundID = round
         outside = OutsideRun()
