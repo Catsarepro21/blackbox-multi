@@ -39,9 +39,7 @@ struct RootView: View {
                 .ignoresSafeArea()
 
             if !engine.isOnboarded {
-                OnboardingView(engine: engine)
-                    .environment(\.colorScheme, .dark)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 1.04)))
+                Color.black.ignoresSafeArea().task { engine.beginFirstLight() }
             } else {
                 // Keep the 2D constellation universe alive underneath so star-to-world transitions
                 // expand and contract continuously without reloading or losing camera continuity.

@@ -1,203 +1,63 @@
 import SwiftUI
 
+/// Also used when the player opens Keyhole from the map.
 struct OnboardingView: View {
     let engine: PuzzleEngine
-    var previewProgress: Double? = nil
-    var onReplayEnd: (() -> Void)? = nil
+    var preview: FirstLight? = nil
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scene
-    @State private var light = FirstLight()
-    @State private var flightStart = 0.0
-    @State private var dragging = false
-    @State private var ended = false
-    @State private var offerTouch = false
-    @GestureState private var touching = false
+    @State private var touchedAt: Double = -1
+    @State private var misses = 0
+    @GestureState private var dragging = false
+    @AppStorage("orbit.autoCues") private var cues = true
 
-    private var game: FirstLight {
-        guard let p = previewProgress else { return light }
-        var snapshot = FirstLight()
-        snapshot.pull(68*p)
-        if p >= 1 {
-            snapshot.launch()
-            snapshot.arrive()
-            snapshot.sweep(p >= 2 ? 85 : 37)
-        }
-        return snapshot
-    }
-
-    private var prompt: String {
-        switch game.act {
-        case .sling: return game.tension >= FirstLight.releaseThreshold ? "Let go." : "Pull the star down."
-        case .flight: return ""
-        case .eclipse: return offerTouch ? "Tilt or slide the moon." : "Tilt your phone sideways."
-        case .sky, .finished: return "Pinch to return to the sky."
-        }
-    }
+    private var lock: FirstLight { preview ?? engine.outside.lock }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            OrbitStarfield(tint:OrbitPalette.celestialCyan).ignoresSafeArea().allowsHitTesting(false)
-            VStack(spacing:0) {
-                HStack {
-                    Text("FIRST LIGHT").tracking(3).font(.caption2.weight(.semibold))
-                        .foregroundStyle(OrbitPalette.dimStarlight)
-                    Spacer()
-                    Button("Skip") { end(skipped:true) }
-                        .foregroundStyle(.white.opacity(0.8)).font(.subheadline)
-                        .frame(minWidth:54,minHeight:48)
-                        .accessibilityLabel("Skip introduction")
-                }.padding(.horizontal,24)
-                GeometryReader { proxy in
-                    let unit: CGFloat = max(0.1,min(proxy.size.width/340,proxy.size.height/406,1.5))
-                    art(unit:unit)
-                        .contentShape(Rectangle())
-                        .gesture(pull(unit))
-                        .simultaneousGesture(pinch)
-                        .accessibilityElement(children:.ignore)
-                        .accessibilityLabel(prompt)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { accessibleStep() }
+        GeometryReader { geo in
+            let unit = min(1.7,min(geo.size.width/330,geo.size.height/376))
+            let active = !reduced && scene == .active && preview == nil && !engine.isSolved
+            TimelineView(.animation(minimumInterval:OrbitPerformance.frameInterval(reduceMotion:false),paused:!active)) { timeline in
+                let state = lock
+                let live = !active || state.holding || state.complete ? state.position : FirstLight.displacement(engine.visualLocal)
+                let t = active ? timeline.date.timeIntervalSinceReferenceDate : 0
+                let age = t-touchedAt
+                let bump = age >= 0 && age < 0.55 ? sin(age*29)*0.19*exp(-age*6) : 0
+                let idle = abs(live)<0.19 || (state.left && live<0) || (state.right && live>0)
+                let nudge = cues && idle && (misses>=2 || engine.outside.time>6)
+                Canvas { ctx,size in
+                    let d = Ink(ctx:ctx,color:OrbitPalette.celestialCyan).at(size.width/2,size.height/2,0,unit)
+                    FirstLightArt.draw(d,lock:state,position:live,time:t,bump:bump,nudge:nudge,
+                                       seal:engine.skyMemory.seekingSeal)
                 }
-                Text(prompt).font(.system(.body,design:.rounded).weight(.medium))
-                    .foregroundStyle(.white.opacity(0.9)).multilineTextAlignment(.center)
-                    .padding(.horizontal,22).frame(minHeight:52)
-                    .contentTransition(.opacity)
-                HStack(spacing:9) {
-                    ForEach(0..<3,id:\.self) { index in
-                        let current = min(2,max(0,game.act.rawValue-1))
-                        Circle().fill(index <= current ? OrbitPalette.solarAmber : .white.opacity(0.25))
-                            .frame(width:5,height:5)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:0)
+                .updating($dragging) { _,value,_ in value = true }
+                .onChanged { v in
+                    guard preview == nil, !lock.complete, abs(v.translation.width)>8 else { return }
+                    engine.outside.lock.drag(Double(v.translation.width/max(0.1,unit)))
+                }
+                .onEnded { v in
+                    guard preview == nil else { return }
+                    if abs(v.translation.width)<=8 && !lock.complete {
+                        misses += 1
+                        touchedAt = Date.timeIntervalSinceReferenceDate
+                        engine.markAlignment()
                     }
-                }.padding(.top,9).padding(.bottom,29).accessibilityHidden(true)
+                    engine.outside.lock.release()
+                })
+            .onChange(of:dragging) { _,held in
+                if !held && preview == nil { engine.outside.lock.release() }
             }
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .onChange(of:touching) { _, active in
-            if !active && dragging {
-                dragging = false
-                light.pull(0)
-                light.rebase()
-                engine.updateOnboardingHaptic(0)
-            }
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel("A hanging key between two catches")
+        .accessibilityValue(lock.complete ? "Open" : (lock.left ? "Left catch lit" : (lock.right ? "Right catch lit" : "Both catches dark")))
+        .accessibilityHint("Tilt the phone or adjust the direction of the key")
+        .accessibilityAdjustableAction { direction in
+            engine.outside.lock.drag(direction == .increment ? 105 : -105)
+            engine.outside.lock.release()
         }
-        .onChange(of:light.act) { _, next in
-            if next == .flight {
-                flightStart = ProcessInfo.processInfo.systemUptime
-                engine.updateOnboardingHaptic(0)
-                engine.markAlignment()
-            }
-            if next == .eclipse || next == .sky { engine.markAlignment() }
-            if next == .finished { end(skipped:false) }
-        }
-        .task(id:scene == .active && !ended) {
-            guard previewProgress == nil, scene == .active, !ended else { return }
-            await play()
-        }
-        .onChange(of:scene) { _, phase in
-            if phase != .active && previewProgress == nil {
-                light.rebase()
-                light.pull(0)
-                dragging = false
-                engine.endOnboardingMotion()
-            }
-        }
-        .onDisappear {
-            if previewProgress == nil { engine.endOnboardingMotion() }
-        }
-    }
-
-    private func art(unit: CGFloat) -> some View {
-        let state = game
-        let frozen = reduced || previewProgress != nil || scene != .active
-        let interval = OrbitPerformance.frameInterval(reduceMotion:false,idle:state.act != .flight)
-        return TimelineView(.animation(minimumInterval:interval,paused:frozen)) { _ in
-            let now = ProcessInfo.processInfo.systemUptime
-            let t = frozen ? 0 : now
-            let flight = reduced ? 1 : min(1,max(0,(now-flightStart)/0.58))
-            Canvas { ctx,size in
-                let ink = Ink(ctx:ctx,color:OrbitPalette.celestialCyan)
-                    .at(size.width/2,size.height/2,0,unit)
-                FirstLightArt.draw(ink,state:state,time:t,flight:flight)
-            }
-        }
-    }
-
-    private func pull(_ unit: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance:0)
-            .updating($touching) { _,state,_ in state = true }
-            .onChanged { v in
-                guard !ended, previewProgress == nil else { return }
-                if light.act == .sling {
-                    dragging = true
-                    light.pull(Double(v.translation.height/unit))
-                    engine.updateOnboardingHaptic(light.tension)
-                } else if light.act == .eclipse {
-                    dragging = true
-                    light.sweep(Double(v.translation.width/unit))
-                }
-            }
-            .onEnded { v in
-                guard dragging else { return }
-                dragging = false
-                if light.act == .sling {
-                    light.pull(Double(v.translation.height/unit))
-                    light.launch()
-                    engine.updateOnboardingHaptic(0)
-                } else { light.rebase() }
-            }
-    }
-
-    private var pinch: some Gesture {
-        MagnifyGesture().onChanged { v in
-            light.pinch(v.magnification,released:false)
-        }.onEnded { v in
-            light.pinch(v.magnification,released:true)
-        }
-    }
-
-    private func accessibleStep() {
-        switch light.act {
-        case .sling: light.pull(68); light.launch()
-        case .eclipse: light.sweep(84)
-        case .sky: light.pinch(0.5,released:true)
-        case .flight,.finished: break
-        }
-    }
-
-    @MainActor private func play() async {
-        // Only request motion for the two acts that use it. A suspended
-        // view never advances by the time spent away.
-        var listening = false
-        var samples = 0
-        while !Task.isCancelled && !ended && scene == .active {
-            switch light.act {
-            case .sling: break
-            case .flight:
-                if !listening { engine.beginOnboardingMotion(); listening = true }
-                if reduced || ProcessInfo.processInfo.systemUptime-flightStart >= 0.58 {
-                    light.arrive()
-                }
-            case .eclipse:
-                if !listening { engine.beginOnboardingMotion(); listening = true }
-                let pose = engine.visualLocal
-                light.tilt(pitch:pose.pitch,roll:pose.roll)
-                samples += 1
-                if samples == 100 { offerTouch = true }
-            case .sky,.finished:
-                engine.endOnboardingMotion()
-                return
-            }
-            do { try await Task.sleep(for:.milliseconds(light.act == .sling ? 64 : 33)) }
-            catch { return }
-        }
-    }
-
-    private func end(skipped: Bool) {
-        guard !ended, previewProgress == nil else { return }
-        ended = true
-        engine.endOnboardingMotion()
-        if let onReplayEnd { onReplayEnd() }
-        else { engine.completeOnboarding(skipped:skipped) }
     }
 }

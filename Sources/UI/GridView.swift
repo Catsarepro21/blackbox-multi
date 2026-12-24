@@ -235,10 +235,6 @@ struct GridView: View {
         // Minimalist floating bottom control capsule
         VStack {
             Spacer()
-            if engine.welcomeStar && !duo {
-                Text("Tap a star.").font(.subheadline).foregroundStyle(OrbitPalette.starlight)
-                    .padding(.bottom,12).allowsHitTesting(false)
-            }
             if let trace { traceButton(trace,graph:graph) }
             controls(viewport: viewport, graph: graph)
                 .padding(.bottom, max(14, bottom > 0 ? 6 : 16))
@@ -921,8 +917,8 @@ struct GridView: View {
         guard !didRestoreCamera else { return }
         didRestoreCamera = true
 
-        if engine.welcomeStar && !duo {
-            cameraWorld = .zero
+        if (engine.welcomeStar || engine.isOpening) && !duo {
+            cameraWorld = graph.nodes.first(where: { $0.id == FirstLight.id })?.position ?? .zero
             zoom = 1
         } else if let lastID = transition?.lastPlayedPuzzleID,
            let node = graph.nodes.first(where: { $0.id == lastID }) {

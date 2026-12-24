@@ -30,17 +30,30 @@ final class MetaTests: XCTestCase {
         engine.metaPhase(.inactive,now:0)
         engine.metaPhase(.active,now:6)
         XCTAssertEqual(engine.metaRun.result,.waiting)
-        for elapsed in [2.0,11,6] {
-            engine.metaPhase(.background,now:20)
-            engine.metaPhase(.active,now:20+elapsed)
-            XCTAssertEqual(engine.metaRun.result,elapsed == 2 ? .early : (elapsed == 11 ? .late : .complete))
-            for _ in 0..<4 { engine.tick(deltaTime:0.06) }
-            XCTAssertEqual(engine.isSolved,elapsed == 6)
-        }
+        engine.metaPhase(.background,now:20)
+        engine.metaPhase(.background,now:21)
+        engine.metaPhase(.active,now:22)
+        engine.metaPhase(.active,now:23)
+        XCTAssertEqual(engine.metaRun.result,.early)
+        XCTAssertEqual(engine.metaRun.growth,0.4,accuracy:0.001)
+        engine.tick(deltaTime:0.2)
+        XCTAssertFalse(engine.isSolved)
+        engine.metaPhase(.background,now:30)
+        engine.metaPhase(.active,now:33)
+        XCTAssertEqual(engine.metaRun.result,.complete)
+        engine.tick(deltaTime:0.2)
         XCTAssertTrue(engine.solvedIDs.contains("dormancy"))
         engine.exitPuzzle()
         engine.enterPuzzle("dormancy")
         XCTAssertEqual(engine.metaRun.result,.waiting)
+    }
+
+    func testLongAbsenceStillBlooms() {
+        var plant = MetaRun(round:UUID())
+        plant.phase(.background,at:0)
+        plant.phase(.active,at:125)
+        XCTAssertEqual(plant.result,.complete)
+        XCTAssertEqual(plant.growth,1)
     }
 
     func testOldUnlockFrontierSurvives() {

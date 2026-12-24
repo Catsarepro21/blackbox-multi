@@ -22,6 +22,7 @@ struct OutsideCanvas: View {
             switch id {
             case "shutter","solo-contrast","spectrum": PrintView(engine:engine,id:id)
             case "gravity-well": GravityWell(engine:engine,tint:tint)
+            case "keyhole": OnboardingView(engine:engine)
             case "fold": LetterView(engine:engine)
             case "switch-hush","whisper-shout","volume-ladder","horizon-spin": keyboard
             case "switch-reserve": carousel
@@ -215,7 +216,6 @@ struct OutsideCanvas: View {
                 engine.outside.wrong = false
             }
         case "paper-plane": engine.outside.pressed = hypot(p.x+49,p.y)<52
-        case "keyhole": engine.outside.pressed = hypot(p.x,p.y)<65 || (abs(p.y)<28 && (0...112).contains(p.x))
         case "firefly":
             let bug = fly(run)
             engine.outside.pressed = hypot(p.x-bug.x,p.y-bug.y)>38
@@ -237,7 +237,6 @@ struct OutsideCanvas: View {
                 engine.outside.pulse = false
                 engine.outside.echoing = run.latched
             }
-        case "keyhole": engine.outside.pressed = false
         case "sundial":
             let angle = atan2(b.x,-b.y)
             let hour = Calendar.current.component(.hour,from:Date())%12

@@ -155,7 +155,8 @@ struct LevelScreen: View {
                         .accessibilityLabel("Stage \(min(puzzle.stageCount, engine.sessionState.stage + 1)) of \(puzzle.stageCount)")
                     }
 
-                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil && (tier > 0 || (autoCues && seconds >= 8)) {
+                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil &&
+                        (guided || puzzle.id != FirstLight.id) && (tier > 0 || (autoCues && seconds >= 8)) {
                         DiscoveryStrip(cues: engine.cues(for: puzzle), tint: tint, tier: tier, reduced: reduced)
                     }
 

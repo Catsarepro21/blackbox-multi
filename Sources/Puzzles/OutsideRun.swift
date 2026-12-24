@@ -80,13 +80,14 @@ struct SkyMemory {
 
 /// Local ephemeral inputs. No clock, photo, file, keypress or history is encoded.
 struct OutsideRun {
+    var lock = FirstLight()
     var done = false
     var step = 0
     var value = 0.0
     var time = 0.0
     var sampledAt = 0.0
     static let animated: Set<String> = [
-        "kite","keyhole","sundial","incline","switch-horizon",
+        "kite","sundial","incline","switch-horizon",
         "pendulum","solo-stillness","hourglass","switch-twilight","metronome","umbilical","firefly","echo-clap"
     ]
 
@@ -136,7 +137,6 @@ struct OutsideRun {
         switch id {
         case "pendulum": return swingSide != 0 && swingSide != choice
         case "hourglass": return latched && Self.flipWindow.contains(value)
-        case "keyhole": return pressed && seen && abs(abs(value)-1.57)<0.5
         case "kite": return Self.kiteWindow.contains(value)
         case "umbilical": return latched && Self.plugWindow.contains(value)
         case "firefly": return pressed && value >= 1
@@ -209,13 +209,8 @@ struct OutsideRun {
                 } else { value = max(0,value-dt*0.35) }
             }
         case "keyhole":
-            value = a.roll
-            if pressed && abs(a.roll) < 0.45 { latched = true }
-            if pressed && latched && abs(abs(a.roll)-1.57) < 0.42 { seen = true }
-            if !pressed {
-                done = seen && abs(abs(a.roll)-1.57) < 0.5
-                seen = false; latched = false
-            }
+            lock.sample(a)
+            done = lock.complete
         case "blackout": done = dark && a.didTakeScreenshot && !latched; latched = a.didTakeScreenshot
         case "incline":
             if latched {

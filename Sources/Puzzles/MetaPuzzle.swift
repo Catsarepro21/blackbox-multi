@@ -26,7 +26,7 @@ enum MetaPuzzle: String, CaseIterable, CoopPuzzle {
         switch self {
         case .dispatch: return "Tap the comet. Choose Copy in the share sheet, then paste it into the empty orbit below. No need to send it."
         case .lookingGlass: return "Face the screen toward a mirror. Read the reflection from left to right, then tap those four digits on your phone."
-        case .dormancy: return "This seed grows only while you're away. Go to the Home Screen, count six seconds, then reopen Orbit. Return between five and ten seconds."
+        case .dormancy: return "The seed grows while Orbit is in the background. Spend five seconds on the Home Screen in one or more visits, then come back."
         }
     }
     func evaluate(alpha: TelemetryPacket, beta: TelemetryPacket, uwb: UWBState) -> PuzzleEvaluation {
@@ -36,12 +36,14 @@ enum MetaPuzzle: String, CaseIterable, CoopPuzzle {
 
 // Nothing in this run leaves the device unless the player explicitly shares the comet.
 struct MetaRun {
-    enum Result { case waiting, wrong, early, late, complete }
+    enum Result { case waiting, wrong, early, complete }
     static let keys = [2,3,5,7]
     let token: String
     let code: [Int]
     private(set) var entered = 0
-    private(set) var elapsedAway: Double?
+    static let growingTime = 5.0
+    private(set) var elapsedAway = 0.0
+    var growth: Double { elapsedAway / Self.growingTime }
     private(set) var away: TimeInterval?
     private(set) var result = Result.waiting
 
@@ -67,8 +69,8 @@ struct MetaRun {
         if phase == .background && away == nil { away = now }
         guard phase == .active, let start = away else { return }
         away = nil
-        let elapsed = now-start
-        elapsedAway = elapsed
-        result = elapsed < 5 ? .early : (elapsed > 10 ? .late : .complete)
+        // Several short trips grow the same seed. A long trip cannot kill it.
+        elapsedAway = min(Self.growingTime,elapsedAway + max(0,now-start))
+        result = elapsedAway < Self.growingTime ? .early : .complete
     }
 }

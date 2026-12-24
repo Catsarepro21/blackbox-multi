@@ -137,7 +137,7 @@ final class PuzzleEngine {
 
     static let solvedIDsKey = "blackbox_multi_solved_ids"
     static let firstLightKey = "orbit.firstLight.v1"
-    private var ownsIntroMotion = false
+    private(set) var isOpening = false
     var welcomeStar = false
     static let onboardedKey = "blackbox_multi_onboarded"
     static let exitHintShownKey = "blackbox_multi_exit_hint_shown"
@@ -171,6 +171,7 @@ final class PuzzleEngine {
         }
         self.zenithComplete = userDefaults.bool(forKey: Self.zenithKey)
         self.isOnboarded = userDefaults.bool(forKey: Self.firstLightKey)
+            || userDefaults.bool(forKey: Self.onboardedKey) || !self.solvedIDs.isEmpty
         self.hasShownExitHint = userDefaults.bool(forKey: Self.exitHintShownKey)
 
         configureCallbacks()
@@ -178,6 +179,8 @@ final class PuzzleEngine {
 
     // MARK: - Pairing & Lifecycle
 
+    private static let letterKey = "orbit.fold.letter.v2"
+    var letter = StarLetter(round:UUID())
     var outside = OutsideRun()
     var gravity = GravityRun()
     var skyMemory = SkyMemory()
@@ -201,6 +204,7 @@ final class PuzzleEngine {
 
     func outsideScene(_ phase: ScenePhase) {
         guard let puzzle = activePuzzle as? OutsidePuzzle, puzzle.mode == .solo, !isSolved else { return }
+        if phase != .active && puzzle.id == FirstLight.id { outside.lock.release() }
         if puzzle.id == "afterimage" {
             outside.revealed = phase != .active
             if outside.revealed { outside.seen = true }
@@ -221,7 +225,13 @@ final class PuzzleEngine {
 
     func metaPhase(_ phase: ScenePhase, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard let meta = activePuzzle as? MetaPuzzle, !isSolved else { return }
-        if meta == .dormancy { metaRun.phase(phase, at: now) }
+        if meta == .dormancy {
+            let before = metaRun.growth
+            metaRun.phase(phase, at: now)
+            if startHardwareLoop && metaRun.result == .early && metaRun.growth > before {
+                hapticEngine.playStageTick()
+            }
+        }
         guard startHardwareLoop else { return }
         if phase != .active { stopLoop() }
         else if loopTask == nil { startEvaluationLoop() }
@@ -324,6 +334,8 @@ final class PuzzleEngine {
     }
 
     func canPlay(_ puzzle: any CoopPuzzle) -> Bool {
+        // The key also responds to drag and VoiceOver without Core Motion.
+        if puzzle.id == FirstLight.id { return true }
         if startHardwareLoop && !isSimulatorOverrideEnabled {
             let role: PlayerRole = puzzle.mode == .solo ? .alpha : localRole
             guard sensorHub.missingHardware.isDisjoint(with: puzzle.requiredCapabilities(for: role)) else { return false }
@@ -348,36 +360,24 @@ final class PuzzleEngine {
 
     // MARK: - Onboarding & Exit Hint
 
-    func beginOnboardingMotion() {
-        guard startHardwareLoop, activePuzzleID == nil, !ownsIntroMotion else { return }
-        ownsIntroMotion = true
-        sensorHub.activate(.motion)
-        hapticEngine.prepare()
-    }
-
-    func endOnboardingMotion() {
-        if ownsIntroMotion {
-            ownsIntroMotion = false
-            sensorHub.deactivate(.motion)
-        }
-        if activePuzzleID == nil { hapticEngine.stopContinuous() }
-    }
-
-    func updateOnboardingHaptic(_ progress: Double) {
-        guard startHardwareLoop, activePuzzleID == nil else { return }
-        hapticEngine.updateProgress(progress)
+    func beginFirstLight(replay: Bool = false) {
+        guard activePuzzleID == nil, !isOnboarded || replay else { return }
+        if exploringTogether { stopPairing() }
+        // Opening the real level is enough. Leaving early always goes to the map.
+        completeOnboarding(skipped:true)
+        enterPuzzle(FirstLight.id)
+        isOpening = activePuzzleID == FirstLight.id && !replay
     }
 
     func completeOnboarding(skipped: Bool = false) {
-        endOnboardingMotion()
         welcomeStar = !skipped && solvedIDs.isEmpty
         isOnboarded = true
         userDefaults.set(true, forKey: Self.onboardedKey)
         userDefaults.set(true, forKey: Self.firstLightKey)
-        if !skipped && startHardwareLoop { hapticEngine.playSolveSnap() }
     }
 
     func resetOnboarding() {
+        if activePuzzleID != nil { exitPuzzle() }
         welcomeStar = false
         userDefaults.removeObject(forKey: Self.firstLightKey)
         isOnboarded = false
@@ -401,7 +401,7 @@ final class PuzzleEngine {
         if puzzle.mode == .coop && broadcast && !isHost && !isSimulatorOverrideEnabled { return }
         loosePlane = nil
         welcomeStar = false
-        if ownsIntroMotion { endOnboardingMotion() }
+        isOpening = false
         tone.stop()
         interrupted = nil
         guidance = OrbitGuidance()
@@ -410,6 +410,14 @@ final class PuzzleEngine {
         roundID = round
         outside = OutsideRun()
         gravity = GravityRun()
+        if id == "fold" {
+            // Files may briefly suspend the guest or the player may open the
+            // letter tomorrow. A new visit must not invalidate their export.
+            let saved = userDefaults.string(forKey:Self.letterKey).flatMap(UUID.init(uuidString:))
+            let seal = saved ?? round
+            letter = StarLetter(round:seal)
+            userDefaults.set(seal.uuidString,forKey:Self.letterKey)
+        }
         if puzzle.mode == .solo {
             outside.done = skyMemory.visit(id)
             if id == "keystone" {
@@ -468,6 +476,10 @@ final class PuzzleEngine {
         sensorNotice = nil
         needsMicrophone = false
         if activePuzzleID == "power-cycle" && !outside.closeTapped { skyMemory.exits = 0 }
+        if isOpening {
+            welcomeStar = isSolved && !solvedIDs.contains("paper-plane")
+            isOpening = false
+        }
         let previousMode = activePuzzle?.mode
         pendingTouch = nil
         coverGuide = CoverGuide()
@@ -527,6 +539,10 @@ final class PuzzleEngine {
                 let priorPulse = outside.pulse
                 let wasAligned = outside.aligned(puzzle.id)
                 outside.advance(puzzle.id,soloTelemetry,dt:min(0.15,deltaTime))
+                if puzzle.id == FirstLight.id && outside.step != outside.lock.feedback {
+                    outside.step = outside.lock.feedback
+                    if startHardwareLoop && !outside.done { hapticEngine.playStageTick() }
+                }
                 if startHardwareLoop && !outside.done &&
                     ((outside.pulse && !priorPulse) || (!wasAligned && outside.aligned(puzzle.id))) {
                     hapticEngine.playStageTick()
@@ -662,6 +678,7 @@ final class PuzzleEngine {
 
         if !wasSolved && stepResult.isSolved {
             finishCapture()
+            if puzzle.id == "fold" { userDefaults.removeObject(forKey:Self.letterKey) }
             if puzzle.id == "silhouette" { skyMemory.finishedRoute = true }
             if puzzle.id == "keyhole" && skyMemory.seekingSeal { skyMemory.foundSeal = true }
             solvedIDs.insert(puzzle.id)
@@ -769,6 +786,7 @@ final class PuzzleEngine {
         sessionState = PuzzleSessionState()
         holdTimer.reset()
         userDefaults.removeObject(forKey: Self.solvedIDsKey)
+        userDefaults.removeObject(forKey: Self.letterKey)
     }
 
     func updateDeterministicRole(localPeerID: String, remotePeerID: String) {

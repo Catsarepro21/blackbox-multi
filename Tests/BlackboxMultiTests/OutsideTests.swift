@@ -151,14 +151,11 @@ extension OutsideTests {
         XCTAssertEqual(game.time,0.1,accuracy:0.00001)
         XCTAssertFalse(projected.done)
     }
-    func testHoldAndReleaseAndClapWindows() {
+    func testKeyCatchesAndClapWindows() {
         var game = OutsideRun()
-        game.pressed = true
-        game.advance("keyhole",T(),dt:0.1)
-        game.advance("keyhole",T(roll:1.5),dt:0.1)
+        game.advance("keyhole",T(roll:0.55),dt:0.1)
         XCTAssertFalse(game.done)
-        game.pressed = false
-        game.advance("keyhole",T(roll:1.5),dt:0.1)
+        game.advance("keyhole",T(roll:-0.55),dt:0.1)
         XCTAssertTrue(game.done)
         game = OutsideRun()
         for i in 1...38 {
@@ -176,12 +173,9 @@ extension OutsideTests {
         XCTAssertFalse(engine.isSolved)
         engine.exitPuzzle()
         engine.enterPuzzle("keyhole")
-        engine.applySimulatorOverride(enabled:true,alpha:T())
-        engine.outside.pressed = true
+        engine.applySimulatorOverride(enabled:true,alpha:T(roll:-0.6))
         engine.tick(deltaTime:0.1)
-        engine.applySimulatorOverride(enabled:true,alpha:T(roll:1.57))
-        engine.tick(deltaTime:0.1)
-        engine.outside.pressed = false
+        engine.applySimulatorOverride(enabled:true,alpha:T(roll:0.6))
         engine.tick(deltaTime:0.1)
         XCTAssertTrue(engine.isSolved)
         engine.exitPuzzle()
@@ -233,12 +227,12 @@ extension OutsideTests {
 
     func testFirstTrioAndEchoSignals() {
         var run = OutsideRun()
-        run.pressed = true
-        run.advance("keyhole",T(roll:1.5),dt:0.1)
-        XCTAssertFalse(run.aligned("keyhole"))
-        run.advance("keyhole",T(),dt:0.1)
-        run.advance("keyhole",T(roll:1.5),dt:0.1)
-        XCTAssertTrue(run.aligned("keyhole"))
+        run.advance("keyhole",T(roll:0.22),dt:0.1)
+        XCTAssertEqual(run.lock.count,0)
+        XCTAssertGreaterThan(run.lock.bestRight,0)
+        run.advance("keyhole",T(roll:0.55),dt:0.1)
+        XCTAssertTrue(run.lock.right)
+        XCTAssertFalse(run.done)
         run = OutsideRun()
         for _ in 0..<12 { run.advance("kite",T(micDecibels:-18),dt:0.1) }
         XCTAssertTrue(run.aligned("kite"))

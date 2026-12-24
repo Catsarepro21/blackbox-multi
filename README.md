@@ -2,13 +2,13 @@
 
 An iOS 17+ game with 63 solo and 42 two-phone puzzles. Move your phone or change a setting to interact with the scene. Hum to fly a kite, take a picture of a stamp or uncover a path between stars. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
 
-First Light plays once on first launch or upgrade from the original calibration. Pull the star down, let go, then tilt sideways or slide the moon with one finger. Pinch inward to reveal the map. Skip goes straight to the sky. Replay First Light from the Observatory at any time. The introduction never awards a solve or clears saved progress.
+First Light opens straight into Keyhole on a fresh install. Swing the key with the phone or a finger. Each catch remembers its light. Both together earn a real star. Leave at any time with the close button or an inward pinch. Existing players can use **Observatory → Replay First Light** without clearing progress.
 
 Paper Plane can leave its level. Flick it right and catch it on the map. It keeps flying until you catch it or enter another puzzle. Reduce Motion gives it a fixed landing spot. Gravity Well can pull light from both top buttons. New constellations light up on the trail without moving your camera.
 
 Solo and Together each have one continuous map. Five solo and four shared constellations start open, including the first two former Nova groups. Existing solves, completed trios and prior unlocks carry over. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
 
-The second solo trio explores sharing, reflection and time away from Orbit. The comet can be copied locally without sending it. Orbit accepts only a deliberate paste and never needs camera access for the mirror. Look beyond the canvas. A map gesture, a system control or a friend’s screen may be the missing piece. With automatic clues on, small input icons appear after eight seconds. Direction hints follow and the question mark lights up after two minutes. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Tap the question mark once to see stage markers. Use the same 105-level build on both phones. Older builds use a different discovery version.
+The second solo trio explores sharing, reflection and time away from Orbit. The comet can be copied locally without sending it. Dormancy grows across visits to the Home Screen while the puzzle stays open. A long absence still counts. Orbit accepts only a deliberate paste and never needs camera access for the mirror. Look beyond the canvas. A map gesture, a system control or a friend’s screen may be the missing piece. With automatic clues on, small input icons appear after eight seconds. Direction hints follow and the question mark lights up after two minutes. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Tap the question mark once to see stage markers. Use the same 105-level build on both phones. Older builds use a different discovery version.
 
 ## Together
 
@@ -46,7 +46,9 @@ Pushes to feat/orbit-updates publish only after both the iOS build and simulator
 
 The first trio uses wind, a physical turn and the edges of the display. Some puzzles use the map itself, including the trail, camera zoom, a previous solve or the last two stars visited in the current session. Pinch inward or use the close button to return to the map. The shrinking moon uses the pinch itself, so use the close button there.
 
-For photo puzzles, only the selected image is decoded. The screenshot stamp contains a random round ID, not a link. The letter puzzle exports a small text file and checks that file on return. Typed answers, photo content, documents and navigation history stay local. The co-op puzzles send only their numerical game controls alongside the existing capability-filtered sensor readings. Both players should update together.
+For photo puzzles, only the selected image is decoded. The screenshot stamp contains a random round ID, not a link. The letter puzzle exports a small text file. Orbit remembers the current seal until the puzzle is solved or progress is reset. Typed answers, photo content, documents and navigation history stay local. The co-op puzzles send only their numerical game controls alongside the existing capability-filtered sensor readings. Both players should update together.
+
+Save with the down arrow and select the letter using the folder. If tapping a file does nothing in LiveContainer, long-press Orbit in LiveContainer and enable **Settings → Fix File Picker**. You can also hold the wax seal or slide it up to see the five shapes. Tap them in order to solve the puzzle entirely in Orbit.
 
 The map uses display timestamps for glides and camera travel. Active motion scenes can read the latest motion sample between 15 Hz puzzle checks without sending extra network packets. Test the photo and file pickers, reduced transparency, app switching, haptics and both sides of a real nearby session on device.
 

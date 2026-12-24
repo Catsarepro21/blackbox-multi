@@ -15,10 +15,19 @@ final class ScreenSnapshotTests: XCTestCase {
 
         let player = PuzzleEngine(startHardwareLoop: false)
         let size = CGSize(width: 390, height: 844)
-        let intro = try [0.0,0.8,1.2,2.0].map { phase in
-            try renderHostedView(OnboardingView(engine:player,previewProgress:phase),size:size,label:"First Light")
+        let intro = try [0.0,0.55,1.0,-1.0].map { phase in
+            var key = FirstLight()
+            if phase < 0 { key.drag(105) }
+            key.drag(105*phase)
+            return try renderHostedView(OnboardingView(engine:player,preview:key).background(Color.black),size:size,label:"First Light")
         }
         try writeRowSheet(images:intro,itemSize:size,title:"FIRST LIGHT",filename:"first_light.png")
+        let letters = try [false,true].map { opened in
+            try renderHostedView(LetterView(engine:player,previewOpen:opened)
+                .foregroundStyle(OrbitPalette.solarAmber).frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.black),
+                size:size,label:"Star Letter")
+        }
+        try writeRowSheet(images:letters,itemSize:size,title:"SEAL",filename:"letter.png")
         let flight = PaperFlight(start:0)
         let escaped = ZStack {
             GridView(engine:player,initialZoom:1,initialCameraWorld:.zero)
@@ -106,7 +115,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
         let phoneSize = CGSize(width: 393, height: 852)
         let imgs = [
-            try renderHostedView(OnboardingView(engine: engineOnboarding, previewProgress: 0.35), size: phoneSize, label: "Onboarding"),
+            try renderHostedView(OnboardingView(engine: engineOnboarding, preview: FirstLight()).background(Color.black), size: phoneSize, label: "Onboarding"),
             try renderHostedView(GridView(engine: engineSolo, initialZoom: 0.62, initialCameraWorld: .zero), size: phoneSize, label: "GridSolo"),
             try renderHostedView(GridView(engine: engineCoop, initialZoom: 0.62, initialCameraWorld: .zero), size: phoneSize, label: "GridCoopConnected"),
             try renderHostedView(GridView(engine: engineSearch, initialZoom: 0.62, initialCameraWorld: .zero), size: phoneSize, label: "GridCoopSearching")
@@ -277,7 +286,7 @@ final class ScreenSnapshotTests: XCTestCase {
         let eclipse = try XCTUnwrap(PuzzleRegistry.puzzle(for: "eclipse"))
         let sePuzzle = try renderHostedView(puzzlePreviewCard(for: eclipse, progress: 0.65), size: seSize, label: "SE-Puzzle")
         let rmOnboarding = try renderHostedView(
-            OnboardingView(engine: engine, previewProgress: 0.55),
+            OnboardingView(engine: engine, preview: FirstLight()).background(Color.black),
             size: seSize,
             label: "ReduceMotion-Onboarding"
         )

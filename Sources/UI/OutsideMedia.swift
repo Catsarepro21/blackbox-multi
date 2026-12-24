@@ -4,50 +4,6 @@ import CoreImage
 import UniformTypeIdentifiers
 import ImageIO
 
-struct StarLetter: FileDocument {
-    static let readableContentTypes: [UTType] = [.plainText]
-    let data: Data
-    init(round: UUID) { data = Data(("✧  ◇  ✧\n" + round.uuidString).utf8) }
-    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
-    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents:data)
-    }
-}
-
-struct LetterView: View {
-    let engine: PuzzleEngine
-    @State private var save = false
-    @State private var open = false
-    var body: some View {
-        let round = engine.roundID
-        let letter = StarLetter(round:round)
-        VStack(spacing:32) {
-            Button { save = true } label: {
-                Image(systemName:"folder.badge.plus").font(.system(size:40,weight:.thin))
-            }.accessibilityLabel("Save letter")
-            Image(systemName:engine.outside.seen ? "arrow.down" : "ellipsis")
-            Button { open = true } label: {
-                Image(systemName:engine.outside.wrong ? "envelope.badge" : "envelope.open")
-                    .font(.system(size:80,weight:.ultraLight))
-            }.accessibilityLabel("Open letter")
-        }
-        .fileExporter(isPresented:$save,document:letter,contentType:.plainText,defaultFilename:"Orbit-\(round.uuidString.prefix(4))") { result in
-            guard engine.roundID == round else { return }
-            if case .success = result { engine.outside.seen = true }
-        }
-        .fileImporter(isPresented:$open,allowedContentTypes:[.plainText]) { result in
-            guard engine.roundID == round, let url = try? result.get() else { return }
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            guard let file = try? FileHandle(forReadingFrom:url) else { engine.outside.wrong = true; return }
-            defer { try? file.close() }
-            let matches = (try? file.read(upToCount:letter.data.count+1)) == letter.data
-            engine.outside.done = matches
-            engine.outside.wrong = !matches
-        }
-    }
-}
-
 enum PrintReader {
     static func stamp(_ round: UUID) -> UIImage? {
         guard let filter = CIFilter(name:"CIQRCodeGenerator") else { return nil }

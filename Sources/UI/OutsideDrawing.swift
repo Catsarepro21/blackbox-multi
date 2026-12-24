@@ -41,22 +41,6 @@ extension OutsideCanvas {
             d.line([-22,y,0,y-29,22,y,0,y+31,-22,y],nil,2,fill:0.36)
             d.light(0,y,6,inCloud ? white : tint)
             if inCloud { d.oval(0,-38,38,38,white) }
-        case "keyhole":
-            d.oval(0,0,89,89,faint)
-            d.box(0,-90,48,14,6,r.aligned(id) ? white : tint,r.aligned(id) ? 1 : 0.12)
-            d.oval(0,0,30,30,r.pressed ? tint : faint)
-            if !r.pressed {
-                d.thread(78,-20,74,-70,20,-77,white)
-                d.line([31,-84,20,-77,29,-67],white)
-            } else if !r.latched {
-                d.box(0,119,88,10,4,white)
-                d.line([-42,132,42,132],faint)
-            }
-            let k = d.at(0,0,r.pressed ? -abs(sample.roll) : 0)
-            k.line([18,0,95,0,95,13,78,13,78,6],nil,5)
-            k.oval(0,0,19,19,white,r.pressed ? 1 : 0.1,3)
-            if r.aligned(id) { d.light(0,-90,7,white) }
-            if engine.skyMemory.seekingSeal { d.line([0,46,13,62,0,78,-13,62,0,46],.orange,2) }
         case "paper-plane":
             let dragging = r.pressed && finger != nil
             let x = dragging ? Double(finger?.x ?? -49) : -49
