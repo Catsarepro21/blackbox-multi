@@ -63,4 +63,21 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "RIFF")
         XCTAssertNotEqual(data, OrbitTone.wave(stage: 1))
     }
+
+    @MainActor func testHarmonicCuesProduceDistinctRIFFBuffers() {
+        let stage0 = OrbitTone.wave(cue: .stage(0))
+        let stage2 = OrbitTone.wave(cue: .stage(2))
+        let solve = OrbitTone.wave(cue: .solve(streak: 0, crown: false))
+        let crown = OrbitTone.wave(cue: .solve(streak: 2, crown: true))
+        let nudge = OrbitTone.wave(cue: .nudge)
+        let tap = OrbitTone.wave(cue: .tap)
+
+        for buffer in [stage0, stage2, solve, crown, nudge, tap] {
+            XCTAssertGreaterThan(buffer.count, 44)
+            XCTAssertEqual(String(decoding: buffer.prefix(4), as: UTF8.self), "RIFF")
+        }
+        XCTAssertNotEqual(stage0, stage2)
+        XCTAssertGreaterThan(crown.count, solve.count)
+        XCTAssertGreaterThan(nudge.count, tap.count)
+    }
 }

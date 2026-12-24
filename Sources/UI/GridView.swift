@@ -191,26 +191,52 @@ struct GridView: View {
     private func mapControls(_ path: OrbitProgress, _ graph: ConstellationLayout.MapGraph,
                              _ viewport: CGSize, _ bottom: CGFloat) -> some View {
         VStack {
-            OrbitTrail(progress: path, duo: duo, highlighted:pendingReveal) {
-                if trace?.star == "north-star", let index = graph.nodes.firstIndex(where: { $0.id == "north-star" }) {
-                    engine.skyMemory.followed = true
-                    focus(index,in:graph)
-                } else {
-                    pendingReveal = nil
-                    focus(path.next ?? 0, in: graph)
+            HStack(spacing: 8) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(duo ? OrbitPalette.lunarViolet : OrbitPalette.celestialCyan)
+                        .frame(width: 6, height: 6)
+                        .shadow(color: (duo ? OrbitPalette.lunarViolet : OrbitPalette.celestialCyan).opacity(0.8), radius: 3)
+                    Text("\(path.count)/\(levels.count)")
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.85))
+                    if engine.solveStreak >= 2 {
+                        HStack(spacing: 2) {
+                            Image(systemName: "flame.fill")
+                                .font(.system(size: 9))
+                            Text("\(engine.solveStreak)")
+                                .font(.caption2.monospacedDigit().weight(.bold))
+                        }
+                        .foregroundStyle(OrbitPalette.solarAmber)
+                    }
                 }
-            }
-            .overlay {
-                if trace?.star == "north-star" && !engine.skyMemory.followed {
-                    Capsule().stroke(OrbitPalette.solarAmber).frame(height:27).allowsHitTesting(false)
-                }
-            }
-            Spacer()
-        }
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(.black.opacity(0.84), in: Capsule())
+                .overlay(Capsule().stroke(OrbitPalette.starlight.opacity(0.14), lineWidth: 0.75))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(path.count) of \(levels.count) stars solved")
 
-        VStack {
-            HStack {
-                Spacer()
+                Spacer(minLength: 4)
+
+                OrbitTrail(progress: path, duo: duo, highlighted:pendingReveal) {
+                    if trace?.star == "north-star", let index = graph.nodes.firstIndex(where: { $0.id == "north-star" }) {
+                        engine.skyMemory.followed = true
+                        focus(index,in:graph)
+                    } else {
+                        pendingReveal = nil
+                        focus(path.next ?? 0, in: graph)
+                    }
+                }
+                .layoutPriority(1)
+                .overlay {
+                    if trace?.star == "north-star" && !engine.skyMemory.followed {
+                        Capsule().stroke(OrbitPalette.solarAmber).frame(height:27).allowsHitTesting(false)
+                    }
+                }
+
+                Spacer(minLength: 4)
+
                 Button {
                     stopInertia()
                     engine.skyMemory.observatory = true
@@ -218,9 +244,10 @@ struct GridView: View {
                 } label: {
                     Image(systemName: engine.zenithComplete && trace?.star != "silhouette" ? "crown.fill" : "circle.hexagongrid")
                         .font(.system(size: 19))
-                        .foregroundStyle(engine.canOpenZenith ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.75))
+                        .foregroundStyle(engine.canOpenZenith ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.8))
                         .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.8), in: Circle())
+                        .background(.black.opacity(0.84), in: Circle())
+                        .overlay(Circle().stroke(OrbitPalette.starlight.opacity(0.14), lineWidth: 0.75))
                 }
                 .overlay {
                     if trace?.star == "silhouette" && !engine.skyMemory.observatory {
@@ -228,7 +255,8 @@ struct GridView: View {
                     }
                 }
                 .accessibilityLabel("Progress, Zenith and settings")
-            }.padding(.horizontal, 10)
+            }
+            .padding(.horizontal, 12)
             Spacer()
         }
 

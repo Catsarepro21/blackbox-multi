@@ -43,9 +43,27 @@ struct Observatory: View {
                         ledger(false, name: "Solo", tint: OrbitPalette.celestialCyan)
                         ledger(true, name: "Together", tint: OrbitPalette.lunarViolet)
                     }
+                    if engine.solveStreak >= 2 {
+                        Label("Session streak: \(engine.solveStreak) stars", systemImage: "flame.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(OrbitPalette.solarAmber)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 7)
+                            .background(OrbitPalette.solarAmber.opacity(0.12), in: Capsule())
+                    }
                     VStack(spacing: 15) {
                         Toggle(isOn: $cues) { Label("Automatic clues", systemImage: "sparkle") }
                         Toggle(isOn: $sound) { Label("Solve sound", systemImage: "speaker.wave.2") }
+                        if sound {
+                            Button { engine.previewSolveTone() } label: {
+                                Label("Preview harmonic chime", systemImage: "music.note")
+                                    .font(.subheadline)
+                                    .foregroundStyle(OrbitPalette.celestialCyan)
+                                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                         Toggle(isOn: $haptics) { Label("Haptics", systemImage: "waveform") }
                         if haptics {
                             DisclosureGroup("Preview sensor taps", isExpanded:$preview) {
@@ -61,7 +79,7 @@ struct Observatory: View {
                         }
                     }
                     .tint(OrbitPalette.auroraMint)
-                    .padding(18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22))
+                    .padding(18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     Button {
                         engine.beginFirstLight(replay:true)
                     } label: {
@@ -112,7 +130,7 @@ struct Observatory: View {
             Text("\(count) / \(ids.count)").monospacedDigit()
             ProgressView(value: Double(count), total: Double(ids.count)).tint(tint)
         }
-        .padding(15).background(tint.opacity(0.085), in: RoundedRectangle(cornerRadius: 21))
+        .padding(15).background(tint.opacity(0.085), in: RoundedRectangle(cornerRadius: 21, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name), \(count) of \(ids.count)")
     }
