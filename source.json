@@ -1,0 +1,31 @@
+{
+  "name": "Orbit",
+  "identifier": "com.blackboxmulti.orbit.source",
+  "sourceURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/orbit-feed/source.json",
+  "iconURL": "https://github.com/Catsarepro21.png",
+  "apps": [
+    {
+      "name": "Orbit",
+      "bundleIdentifier": "com.blackboxmulti.BlackboxMulti",
+      "developerName": "Catsarepro21",
+      "localizedDescription": "105 puzzles for one or two iPhones. Find clues in the map, your clock, a file or a second phone. Update both players before playing Together.",
+      "iconURL": "https://github.com/Catsarepro21.png",
+      "tintColor": "61CDDF",
+      "versions": [
+        {
+          "version": "1.1.73",
+          "buildVersion": "73",
+          "date": "2026-12-24T12:22:56Z",
+          "downloadURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/75749e18612f62ded3bf616454189304fd8a0fe3/Orbit.ipa",
+          "size": 2895353,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "version": "1.1.73",
+      "versionDate": "2026-12-24T12:22:56Z",
+      "downloadURL": "https://raw.githubusercontent.com/Catsarepro21/blackbox-multi/75749e18612f62ded3bf616454189304fd8a0fe3/Orbit.ipa",
+      "size": 2895353
+    }
+  ],
+  "news": []
+}
