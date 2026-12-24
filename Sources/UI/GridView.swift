@@ -192,28 +192,37 @@ struct GridView: View {
                              _ viewport: CGSize, _ bottom: CGFloat) -> some View {
         VStack {
             HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(duo ? OrbitPalette.lunarViolet : OrbitPalette.celestialCyan)
-                        .frame(width: 6, height: 6)
-                        .shadow(color: (duo ? OrbitPalette.lunarViolet : OrbitPalette.celestialCyan).opacity(0.8), radius: 3)
-                    Text("\(path.count)/\(levels.count)")
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(OrbitPalette.starlight.opacity(0.85))
-                    if engine.solveStreak >= 2 {
-                        HStack(spacing: 2) {
-                            Image(systemName: "flame.fill")
-                                .font(.system(size: 9))
-                            Text("\(engine.solveStreak)")
-                                .font(.caption2.monospacedDigit().weight(.bold))
+                Button {
+                    stopInertia()
+                    engine.skyMemory.observatory = true
+                    observatory = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(duo ? OrbitPalette.lunarViolet : OrbitPalette.celestialCyan)
+                            .frame(width: 6, height: 6)
+                            .shadow(color: (duo ? OrbitPalette.lunarViolet : OrbitPalette.celestialCyan).opacity(0.8), radius: 3)
+                        Text("\(path.count)/\(levels.count)")
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.85))
+                        if engine.solveStreak >= 2 {
+                            HStack(spacing: 2) {
+                                Image(systemName: "flame.fill")
+                                    .font(.system(size: 9))
+                                Text("\(engine.solveStreak)")
+                                    .font(.caption2.monospacedDigit().weight(.bold))
+                            }
+                            .foregroundStyle(OrbitPalette.solarAmber)
                         }
-                        .foregroundStyle(OrbitPalette.solarAmber)
                     }
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(.black.opacity(0.84), in: Capsule())
+                    .overlay(Capsule().stroke(OrbitPalette.starlight.opacity(0.14), lineWidth: 0.75))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .background(.black.opacity(0.84), in: Capsule())
-                .overlay(Capsule().stroke(OrbitPalette.starlight.opacity(0.14), lineWidth: 0.75))
+                .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(path.count) of \(levels.count) stars solved")
 
@@ -930,6 +939,7 @@ struct GridView: View {
         if node.clusterIndex == pendingReveal { pendingReveal = nil }
         transition?.beginEntering(puzzleID: level.id, anchorUnit: anchorUnit, accent: node.accent)
         if !duo { engine.skyMemory.zoom = zoom }
+        engine.playStarTap()
         engine.chooseStar(level.id)
     }
 

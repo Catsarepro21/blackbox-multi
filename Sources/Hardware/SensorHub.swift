@@ -39,6 +39,8 @@ final class SensorHub {
     private var brightnessObserver: NSObjectProtocol?
     private var volumeObservation: NSKeyValueObservation?
     private var systemEventObservers: [NSObjectProtocol] = []
+    private var audioSessionObservers: [NSObjectProtocol] = []
+    private var foregroundRefreshObserver: NSObjectProtocol?
     private var screenshotResetTask: Task<Void, Never>?
 
     // Telemetry state
@@ -125,9 +127,11 @@ final class SensorHub {
     ) -> TelemetryPacket {
         if activeCapabilities.contains(.batteryAndPower) {
             refreshBatteryAndPower()
+        ensureForegroundRefreshObserver()
         }
         if activeCapabilities.contains(.screenAndVolume) {
             refreshScreenAndVolume()
+        ensureForegroundRefreshObserver()
         }
         if activeCapabilities.contains(.systemEvents) {
             isScreenCaptured = currentScreen()?.isCaptured ?? false
@@ -403,6 +407,7 @@ final class SensorHub {
             engine.prepare()
             try engine.start()
             audioEngine = engine
+            installAudioRecoveryObservers(for: engine)
         } catch {
             onIssue?("Could not start the microphone.")
             inputNode.removeTap(onBus: 0)
@@ -437,6 +442,7 @@ final class SensorHub {
         micStartTask?.cancel()
         micStartTask = nil
 
+        removeAudioRecoveryObservers()
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
@@ -520,6 +526,7 @@ final class SensorHub {
         }
         batteryObservers.removeAll()
         UIDevice.current.isBatteryMonitoringEnabled = false
+        cleanupForegroundRefreshObserverIfIdle()
     }
 
     // MARK: - Screen & Volume
@@ -566,6 +573,7 @@ final class SensorHub {
         if !activeCapabilities.contains(.microphone) {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
+        cleanupForegroundRefreshObserverIfIdle()
     }
 
     // MARK: - System Events
@@ -625,6 +633,7 @@ final class SensorHub {
         }
 
         systemEventObservers = [screenshotObs, capturedObs, resignObs, activeObs]
+        ensureForegroundRefreshObserver()
     }
 
     private func stopSystemEvents() {
@@ -638,6 +647,93 @@ final class SensorHub {
         didTakeScreenshot = false
         isScreenCaptured = false
         isLockedOrBackgrounded = false
+        cleanupForegroundRefreshObserverIfIdle()
+    }
+
+    // MARK: - Audio & Foreground Recovery
+
+    private func installAudioRecoveryObservers(for engine: AVAudioEngine) {
+        removeAudioRecoveryObservers()
+        let center = NotificationCenter.default
+
+        let interruptObs = center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] notification in
+            let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let type = rawType.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            Task { @MainActor [weak self] in
+                guard let self, self.activeCapabilities.contains(.microphone) else { return }
+                if type == .ended {
+                    self.restartMicrophoneCapture()
+                }
+            }
+        }
+
+        let configObs = center.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.activeCapabilities.contains(.microphone) else { return }
+                self.restartMicrophoneCapture()
+            }
+        }
+
+        audioSessionObservers = [interruptObs, configObs]
+    }
+
+    private func removeAudioRecoveryObservers() {
+        let center = NotificationCenter.default
+        for observer in audioSessionObservers {
+            center.removeObserver(observer)
+        }
+        audioSessionObservers.removeAll()
+    }
+
+    private func restartMicrophoneCapture() {
+        removeAudioRecoveryObservers()
+        if let engine = audioEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            audioEngine = nil
+        }
+        microphoneReady = false
+        beginAudioCapture()
+    }
+
+    private func ensureForegroundRefreshObserver() {
+        guard foregroundRefreshObserver == nil else { return }
+        foregroundRefreshObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.activeCapabilities.contains(.screenAndVolume) {
+                    self.refreshScreenAndVolume()
+                }
+                if self.activeCapabilities.contains(.batteryAndPower) {
+                    self.refreshBatteryAndPower()
+                }
+                if self.activeCapabilities.contains(.systemEvents) {
+                    self.isScreenCaptured = self.currentScreen()?.isCaptured ?? false
+                }
+            }
+        }
+    }
+
+    private func cleanupForegroundRefreshObserverIfIdle() {
+        let needsRefresh = activeCapabilities.contains(.screenAndVolume)
+            || activeCapabilities.contains(.batteryAndPower)
+            || activeCapabilities.contains(.systemEvents)
+        if !needsRefresh, let observer = foregroundRefreshObserver {
+            NotificationCenter.default.removeObserver(observer)
+            foregroundRefreshObserver = nil
+        }
     }
 
     // MARK: - Utilities
