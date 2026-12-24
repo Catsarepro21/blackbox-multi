@@ -91,4 +91,22 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.90), 3)
         XCTAssertEqual(PuzzleEngine.warmthBucket(for: 1.0), 3)
     }
+
+    @MainActor func testWelcomeFlowStepProgressionAndTiltProgress() {
+        XCTAssertEqual(OrbitWelcomeStep.welcome.next, .sensors)
+        XCTAssertEqual(OrbitWelcomeStep.sensors.next, .sky)
+        XCTAssertEqual(OrbitWelcomeStep.sky.next, .sky)
+        XCTAssertEqual(OrbitWelcomeStep.welcome.previous, .welcome)
+        XCTAssertEqual(OrbitWelcomeStep.sky.previous, .sensors)
+        XCTAssertTrue(OrbitWelcomeStep.sky.isLast)
+        XCTAssertFalse(OrbitWelcomeStep.welcome.isLast)
+        XCTAssertEqual(OrbitWelcomeStep.welcome.progressFraction, 1.0 / 3.0, accuracy: 0.001)
+        XCTAssertEqual(OrbitWelcomeStep.sky.progressFraction, 1.0, accuracy: 0.001)
+
+        XCTAssertEqual(OrbitWelcomeFlow.tiltProgress(roll: 0, dragX: 0), 0, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.tiltProgress(roll: 0.55, dragX: 0), 0.85)
+        XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.tiltProgress(roll: -0.55, dragX: 0), 0.85)
+        XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.tiltProgress(roll: 0, dragX: 80), 0.85)
+        XCTAssertEqual(OrbitWelcomeFlow.tiltProgress(roll: 2.0, dragX: 200), 1.0, accuracy: 0.001)
+    }
 }

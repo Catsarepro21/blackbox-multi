@@ -25,10 +25,21 @@ struct OnboardingView: View {
                 let bump = age >= 0 && age < 0.55 ? sin(age*29)*0.19*exp(-age*6) : 0
                 let idle = abs(live)<0.19 || (state.left && live<0) || (state.right && live>0)
                 let nudge = cues && idle && (misses>=2 || engine.outside.time>6)
-                Canvas { ctx,size in
-                    let d = Ink(ctx:ctx,color:OrbitPalette.celestialCyan).at(size.width/2,size.height/2,0,unit)
-                    FirstLightArt.draw(d,lock:state,position:live,time:t,bump:bump,nudge:nudge,
-                                       seal:engine.skyMemory.seekingSeal)
+                ZStack {
+                    Canvas { ctx,size in
+                        let d = Ink(ctx:ctx,color:OrbitPalette.celestialCyan).at(size.width/2,size.height/2,0,unit)
+                        FirstLightArt.draw(d,lock:state,position:live,time:t,bump:bump,nudge:nudge,
+                                           seal:engine.skyMemory.seekingSeal)
+                    }
+                    if preview == nil && engine.isOpening {
+                        VStack {
+                            Spacer()
+                            firstLightCaption(for: state, showEarly: misses >= 1 || engine.outside.time > 1.5)
+                                .padding(.horizontal, 28)
+                                .padding(.bottom, 22)
+                        }
+                        .allowsHitTesting(false)
+                    }
                 }
             }
             .contentShape(Rectangle())
@@ -58,6 +69,36 @@ struct OnboardingView: View {
         .accessibilityAdjustableAction { direction in
             engine.outside.lock.drag(direction == .increment ? 105 : -105)
             engine.outside.lock.release()
+        }
+    }
+
+    @ViewBuilder
+    private func firstLightCaption(for state: FirstLight, showEarly: Bool) -> some View {
+        if state.complete {
+            Text("First light unlocked")
+                .font(.caption.weight(.semibold))
+                .tracking(1.2)
+                .foregroundStyle(OrbitPalette.auroraMint)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.76), in: Capsule())
+                .overlay(Capsule().stroke(OrbitPalette.auroraMint.opacity(0.35), lineWidth: 0.75))
+        } else if state.left != state.right {
+            Text("One catch lit — tip the other side")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(OrbitPalette.solarAmber)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.76), in: Capsule())
+                .overlay(Capsule().stroke(OrbitPalette.solarAmber.opacity(0.32), lineWidth: 0.75))
+        } else if showEarly {
+            Text("Tilt left & right — or drag the key")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(OrbitPalette.starlight.opacity(0.78))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.76), in: Capsule())
+                .overlay(Capsule().stroke(OrbitPalette.starlight.opacity(0.16), lineWidth: 0.75))
         }
     }
 }
