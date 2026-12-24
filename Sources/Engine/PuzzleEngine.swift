@@ -298,7 +298,6 @@ final class PuzzleEngine {
     @ObservationIgnored private var guidance = OrbitGuidance()
     private(set) var guidanceBonus = 0
     private(set) var solveStreak = 0
-        lastWarmthBucket = 0
     @ObservationIgnored private var lastWarmthBucket = 0
     var peerUWB: Bool?
     var sensorNotice: String?
@@ -844,6 +843,7 @@ final class PuzzleEngine {
         loosePlane = nil
         solvedIDs.removeAll()
         solveStreak = 0
+        lastWarmthBucket = 0
         zenithComplete = false
         userDefaults.removeObject(forKey: Self.zenithKey)
         isSolved = false
