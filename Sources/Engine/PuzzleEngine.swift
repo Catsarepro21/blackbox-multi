@@ -140,6 +140,25 @@ final class PuzzleEngine {
         }
     }
 
+    func setWelcomeMotionActive(_ active: Bool) {
+        guard activePuzzleID == nil, startHardwareLoop else { return }
+        if active {
+            sensorHub.activate(.motion)
+        } else {
+            sensorHub.deactivateAll()
+        }
+    }
+
+    func playWelcomeChime(stage: Int = 1) {
+        hapticEngine.playWarmthDetent(level: min(3, max(1, stage + 2)))
+        playTone(.stage(stage))
+    }
+
+    func playWelcomeComplete() {
+        hapticEngine.playCrownBurst()
+        playTone(.solve(streak: 0, crown: true))
+    }
+
     static func warmthBucket(for closeness: Double) -> Int {
         if closeness >= 0.90 { return 3 }
         if closeness >= 0.75 { return 2 }

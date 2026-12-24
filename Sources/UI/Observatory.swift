@@ -80,13 +80,24 @@ struct Observatory: View {
                     }
                     .tint(OrbitPalette.auroraMint)
                     .padding(18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    Button {
-                        engine.beginFirstLight(replay:true)
-                    } label: {
-                        Label("Replay First Light", systemImage:"sparkles")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(OrbitPalette.celestialCyan)
-                            .frame(minHeight:44)
+                    HStack(spacing: 18) {
+                        Button {
+                            dismiss()
+                            engine.resetOnboarding()
+                        } label: {
+                            Label("Welcome Tour", systemImage:"hand.wave")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(OrbitPalette.solarAmber)
+                                .frame(minHeight:44)
+                        }
+                        Button {
+                            engine.beginFirstLight(replay:true)
+                        } label: {
+                            Label("Replay First Light", systemImage:"sparkles")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(OrbitPalette.celestialCyan)
+                                .frame(minHeight:44)
+                        }
                     }
                     Button("Reset progress", role: .destructive) { reset = true }
                         .font(.footnote).padding(6)

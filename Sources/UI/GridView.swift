@@ -270,9 +270,42 @@ struct GridView: View {
         }
 
         // Minimalist floating bottom control capsule
-        VStack {
+        VStack(spacing: 10) {
             Spacer()
-            if let trace { traceButton(trace,graph:graph) }
+            if let trace {
+                traceButton(trace,graph:graph)
+            } else if engine.welcomeStar && !duo {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(OrbitPalette.solarAmber)
+                    Text("Tap the glowing star · Pinch to zoom · ? for clues")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.9))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Button {
+                        withAnimation(reduced ? nil : .easeOut(duration: 0.2)) {
+                            engine.welcomeStar = false
+                        }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(OrbitPalette.dimStarlight)
+                            .frame(width: 24, height: 24)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss tip")
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 8)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.86), in: Capsule())
+                .overlay(Capsule().stroke(OrbitPalette.solarAmber.opacity(0.32), lineWidth: 0.85))
+                .padding(.horizontal, 16)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
             controls(viewport: viewport, graph: graph)
                 .padding(.bottom, max(14, bottom > 0 ? 6 : 16))
         }

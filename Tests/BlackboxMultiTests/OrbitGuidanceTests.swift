@@ -91,4 +91,24 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.90), 3)
         XCTAssertEqual(PuzzleEngine.warmthBucket(for: 1.0), 3)
     }
+
+    @MainActor func testWelcomeFlowBeatsDodgeAndGestures() {
+        XCTAssertEqual(OrbitWelcomeBeat.dodgeAndTilt.next, .reverseTilt)
+        XCTAssertEqual(OrbitWelcomeBeat.reverseTilt.next, .pinchToSky)
+        XCTAssertEqual(OrbitWelcomeBeat.pinchToSky.next, .pinchToSky)
+
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 0), "")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 1), "No touching.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 2), "Seriously. Move your phone.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 4), "Tip your phone sideways.")
+
+        XCTAssertEqual(OrbitWelcomeFlow.directionalProgress(roll: 0, dragX: 0, targetSign: 1), 0, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.directionalProgress(roll: 0.55, dragX: 0, targetSign: 1), 0.86)
+        XCTAssertEqual(OrbitWelcomeFlow.directionalProgress(roll: 0.55, dragX: 0, targetSign: -1), 0, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.directionalProgress(roll: -0.55, dragX: 0, targetSign: -1), 0.86)
+        XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.directionalProgress(roll: 0, dragX: 82, targetSign: 1), 0.86)
+
+        XCTAssertEqual(OrbitWelcomeFlow.pinchProgress(magnification: 1.0), 0, accuracy: 0.001)
+        XCTAssertEqual(OrbitWelcomeFlow.pinchProgress(magnification: 0.72), 1.0, accuracy: 0.001)
+    }
 }
