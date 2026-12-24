@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct LevelScreen: View {
     let engine: PuzzleEngine
@@ -7,6 +8,7 @@ struct LevelScreen: View {
     var previewSolvedPhase: Double? = nil
 
     @State private var showHint = false
+    @State private var revealSolution = false
     @State private var guided = false
     @AppStorage("orbit.autoCues") private var autoCues = true
     @State private var seconds = 0
@@ -28,6 +30,16 @@ struct LevelScreen: View {
             OrbitStarfield(tint: tint)
                 .ignoresSafeArea()
 
+            if !showCompletion {
+                ResonanceRim(
+                    tint: tint,
+                    closeness: engine.closeness,
+                    progress: engine.progress,
+                    reduced: reduced
+                )
+                .ignoresSafeArea()
+            }
+
             VStack(spacing: 0) {
                 // Minimalist floating top bar
                 HStack {
@@ -36,7 +48,10 @@ struct LevelScreen: View {
                         leave()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .light))
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(width: 40, height: 40)
+                            .background(.black.opacity(0.46), in: Circle())
+                            .overlay(Circle().stroke(OrbitPalette.starlight.opacity(0.14), lineWidth: 0.75))
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
@@ -67,12 +82,23 @@ struct LevelScreen: View {
                     Spacer()
 
                     Button {
-                        if guided { showHint = true }
-                        else { guided = true }
+                        if guided {
+                            revealSolution = false
+                            withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.86)) {
+                                showHint = true
+                            }
+                        } else {
+                            withAnimation(reduced ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
+                                guided = true
+                            }
+                        }
                     } label: {
                         Image(systemName: guided ? "questionmark.circle.fill" : (tier == 3 && !engine.isSolved ? "sparkle" : "questionmark.circle"))
-                            .font(.system(size: 16, weight: .light))
-                            .foregroundStyle((guided || tier == 3) && !engine.isSolved ? tint : OrbitPalette.starlight.opacity(0.45))
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle((guided || tier == 3) && !engine.isSolved ? tint : OrbitPalette.starlight.opacity(0.68))
+                            .frame(width: 40, height: 40)
+                            .background(.black.opacity(0.46), in: Circle())
+                            .overlay(Circle().stroke(((guided || tier == 3) && !engine.isSolved ? tint : OrbitPalette.starlight).opacity(0.22), lineWidth: 0.75))
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
@@ -177,11 +203,28 @@ struct LevelScreen: View {
                     }
 
                     if let notice = engine.sensorNotice {
-                        Text(notice)
-                            .font(.footnote)
-                            .foregroundStyle(OrbitPalette.dimStarlight)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
+                        HStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(OrbitPalette.solarAmber)
+                            Text(notice)
+                                .font(.footnote)
+                                .foregroundStyle(OrbitPalette.starlight.opacity(0.88))
+                                .multilineTextAlignment(.leading)
+                            if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                                Link("Settings", destination: settingsURL)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(OrbitPalette.oledBlack)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(tint, in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(OrbitPalette.obsidian.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(OrbitPalette.solarAmber.opacity(0.32), lineWidth: 0.9))
+                        .padding(.horizontal, 20)
                     }
 
                 }
@@ -203,10 +246,25 @@ struct LevelScreen: View {
         }
         .onChange(of: scheme, initial: true) { _, _ in sampleAppearance() }
         .onChange(of: type) { _, _ in sampleAppearance() }
-        .alert(puzzle.levelTitle, isPresented: $showHint) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(solution)
+        .overlay {
+            if showHint {
+                ClueOverlayView(
+                    title: puzzle.levelTitle,
+                    glyph: Orbit.icon(puzzle),
+                    tint: tint,
+                    cues: engine.cues(for: puzzle),
+                    solution: solution,
+                    revealed: $revealSolution,
+                    reduced: reduced
+                ) {
+                    withAnimation(reduced ? nil : .easeOut(duration: 0.20)) {
+                        showHint = false
+                        revealSolution = false
+                    }
+                }
+                .transition(.opacity)
+                .zIndex(5)
+            }
         }
     }
 
@@ -265,5 +323,134 @@ private struct SensorRim: View {
         .allowsHitTesting(false)
         .accessibilityElement(children:.ignore)
         .accessibilityLabel("Proximity sensor at the top edge")
+    }
+}
+
+
+/// Blackbox-inspired continuous "getting warmer" ambient resonance rim + hold-lock perimeter arc.
+private struct ResonanceRim: View {
+    let tint: Color
+    let closeness: Double
+    let progress: Double
+    let reduced: Bool
+
+    private var clampedClose: Double { min(max(closeness, 0), 1) }
+    private var clampedProgress: Double { min(max(progress, 0), 1) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 42, style: .continuous)
+        ZStack {
+            if clampedClose > 0.15 {
+                let glow = ((clampedClose - 0.15) / 0.85) * 0.42
+                shape
+                    .strokeBorder(tint.opacity(glow), lineWidth: 1.5 + CGFloat(clampedClose) * 3.5)
+                    .blur(radius: reduced ? 0 : 8)
+                    .padding(3)
+            }
+            if clampedProgress > 0.02 {
+                shape
+                    .trim(from: 0, to: CGFloat(clampedProgress))
+                    .stroke(
+                        tint.opacity(0.45 + 0.55 * clampedProgress),
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                    )
+                    .shadow(color: tint.opacity(0.6), radius: reduced ? 0 : 6)
+                    .padding(5)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .animation(reduced ? nil : .easeOut(duration: 0.14), value: clampedClose)
+        .animation(reduced ? nil : .linear(duration: 0.08), value: clampedProgress)
+    }
+}
+
+/// Graduated, non-spoiling OLED clue card replacing the system alert.
+private struct ClueOverlayView: View {
+    let title: String
+    let glyph: String
+    let tint: Color
+    let cues: [DiscoveryCue]
+    let solution: String
+    @Binding var revealed: Bool
+    let reduced: Bool
+    let onDismiss: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.72)
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+
+            VStack(spacing: 16) {
+                HStack(spacing: 10) {
+                    Image(systemName: glyph)
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(tint)
+                        .frame(width: 34, height: 34)
+                        .background(tint.opacity(0.14), in: Circle())
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(OrbitPalette.starlight)
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.7))
+                            .frame(width: 32, height: 32)
+                            .background(Color.white.opacity(0.08), in: Circle())
+                    }
+                    .accessibilityLabel("Close clue")
+                }
+
+                if !cues.isEmpty {
+                    DiscoveryStrip(cues: cues, tint: tint, tier: 2, reduced: reduced)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+
+                if revealed {
+                    Text(solution)
+                        .font(.subheadline)
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.92))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(14)
+                        .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(tint.opacity(0.28), lineWidth: 0.8))
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                } else {
+                    Button {
+                        withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.85)) {
+                            revealed = true
+                        }
+                    } label: {
+                        Label("Reveal Solution", systemImage: "eye")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(OrbitPalette.oledBlack)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(tint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button(action: onDismiss) {
+                    Text("Back to Puzzle")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.75))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(20)
+            .background(OrbitPalette.obsidian.opacity(0.97), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(tint.opacity(0.32), lineWidth: 1))
+            .shadow(color: tint.opacity(0.18), radius: 24)
+            .padding(.horizontal, 26)
+        }
     }
 }

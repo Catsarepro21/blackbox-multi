@@ -122,7 +122,15 @@ final class PuzzleEngine {
         }
     }
 
-    func markAlignment() { hapticEngine.playStageTick() }
+    func markAlignment() {
+        hapticEngine.playStageTick()
+        playTone(.nudge)
+    }
+
+    func previewSolveTone() {
+        guard userDefaults.object(forKey: "orbit.sound") as? Bool != false else { return }
+        tone.play(cue: .solve(streak: solveStreak, crown: true))
+    }
 
     func finishZenith() {
         guard canOpenZenith else { return }
@@ -274,6 +282,7 @@ final class PuzzleEngine {
     @ObservationIgnored private let tone = OrbitTone()
     @ObservationIgnored private var guidance = OrbitGuidance()
     private(set) var guidanceBonus = 0
+    private(set) var solveStreak = 0
     var peerUWB: Bool?
     var sensorNotice: String?
     var waitingForPeer = false
@@ -518,7 +527,7 @@ final class PuzzleEngine {
                 let tick = guidance.sample(values, stage: sessionState.stage, closeness: closeness,
                                            holding: progress > 0, dt: deltaTime)
                 if guidanceBonus != guidance.bonus { guidanceBonus = guidance.bonus }
-                if tick && !usesCoverGuide { hapticEngine.playStageTick() }
+                if tick && !usesCoverGuide { hapticEngine.playStageTick(); playTone(.nudge) }
             }
         }
         if !isSimulatorOverrideEnabled {
@@ -567,6 +576,7 @@ final class PuzzleEngine {
                 if sessionState.stage < soloTelemetry.settingsStep {
                     sessionState.stage = soloTelemetry.settingsStep
                     hapticEngine.playStageTick()
+                    playTone(.stage(sessionState.stage))
                 }
             }
             let previousStage = sessionState.stage
@@ -581,6 +591,7 @@ final class PuzzleEngine {
             sessionState = nextState
             if nextState.stage > previousStage && !usesCoverGuide {
                 hapticEngine.playStageTick()
+                playTone(.stage(nextState.stage))
             }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
             return
@@ -633,6 +644,7 @@ final class PuzzleEngine {
             sessionState = nextState
             if nextState.stage > previousStage && !usesCoverGuide {
                 hapticEngine.playStageTick()
+                playTone(.stage(nextState.stage))
             }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
         }
@@ -677,12 +689,13 @@ final class PuzzleEngine {
         isSolved = nowSolved
 
         if !wasSolved && stepResult.isSolved {
-            finishCapture()
             if puzzle.id == "fold" { userDefaults.removeObject(forKey:Self.letterKey) }
             if puzzle.id == "silhouette" { skyMemory.finishedRoute = true }
             if puzzle.id == "keyhole" && skyMemory.seekingSeal { skyMemory.foundSeal = true }
-            solvedIDs.insert(puzzle.id)
+            let isNewSolve = solvedIDs.insert(puzzle.id).inserted
+            if isNewSolve { solveStreak += 1 }
             persistSolvedIDs()
+            finishCapture(completedCrown: isNewSolve && completedConstellation(containing: puzzle))
             hapticEngine.playSolveSnap()
         } else if stepResult.didEnterOcclusion {
             hapticEngine.playOcclusionTremor()
@@ -691,12 +704,25 @@ final class PuzzleEngine {
         }
     }
 
-    private func finishCapture() {
-        if let puzzle = activePuzzle, startHardwareLoop, !isSimulatorOverrideEnabled,
-           userDefaults.object(forKey: "orbit.sound") as? Bool != false,
-           puzzle.requiredCapabilities.isDisjoint(with: [.screenAndVolume, .microphone]) {
-            tone.play(stage: sessionState.stage)
+    private func playTone(_ cue: OrbitTone.Cue) {
+        guard let puzzle = activePuzzle, startHardwareLoop, !isSimulatorOverrideEnabled,
+              userDefaults.object(forKey: "orbit.sound") as? Bool != false,
+              puzzle.requiredCapabilities.isDisjoint(with: [.screenAndVolume, .microphone]) else {
+            return
         }
+        tone.play(cue: cue)
+    }
+
+    private func completedConstellation(containing puzzle: any CoopPuzzle) -> Bool {
+        let ids = Orbit.levels(puzzle.mode == .coop).map(\.id)
+        guard let idx = ids.firstIndex(of: puzzle.id) else { return false }
+        let start = (idx / 3) * 3
+        let trio = ids.dropFirst(start).prefix(3)
+        return trio.count == 3 && trio.allSatisfy { solvedIDs.contains($0) }
+    }
+
+    private func finishCapture(completedCrown: Bool = false) {
+        playTone(.solve(streak: max(0, solveStreak - 1), crown: completedCrown))
         stopLoop()
         sensorHub.deactivateAll()
         uwbManager.stopSession()
@@ -740,10 +766,13 @@ final class PuzzleEngine {
         partnerHoveredPuzzleID = packet.hostHoveredPuzzleID
 
         if !wasSolved && packet.isSolved {
-            finishCapture()
+            let crown = activePuzzle.map { completedConstellation(containing: $0) } ?? false
+            solveStreak += 1
+            finishCapture(completedCrown: crown)
             hapticEngine.playSolveSnap()
         } else if packet.stage > previousStage && !usesCoverGuide {
             hapticEngine.playStageTick()
+            playTone(.stage(packet.stage))
         } else if !wasOccluded && packet.isOccluded {
             hapticEngine.playOcclusionTremor()
         } else if !packet.isSolved && !usesCoverGuide {
@@ -778,6 +807,7 @@ final class PuzzleEngine {
         skyMemory = SkyMemory()
         loosePlane = nil
         solvedIDs.removeAll()
+        solveStreak = 0
         zenithComplete = false
         userDefaults.removeObject(forKey: Self.zenithKey)
         isSolved = false
