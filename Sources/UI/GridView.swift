@@ -191,11 +191,14 @@ struct GridView: View {
     private func mapControls(_ path: OrbitProgress, _ graph: ConstellationLayout.MapGraph,
                              _ viewport: CGSize, _ bottom: CGFloat) -> some View {
         VStack {
-            OrbitTrail(progress: path, duo: duo) {
+            OrbitTrail(progress: path, duo: duo, highlighted:pendingReveal) {
                 if trace?.star == "north-star", let index = graph.nodes.firstIndex(where: { $0.id == "north-star" }) {
                     engine.skyMemory.followed = true
                     focus(index,in:graph)
-                } else { focus(path.next ?? 0, in: graph) }
+                } else {
+                    pendingReveal = nil
+                    focus(path.next ?? 0, in: graph)
+                }
             }
             .overlay {
                 if trace?.star == "north-star" && !engine.skyMemory.followed {
@@ -232,10 +235,22 @@ struct GridView: View {
         // Minimalist floating bottom control capsule
         VStack {
             Spacer()
+            if engine.welcomeStar && !duo {
+                Text("Tap a star.").font(.subheadline).foregroundStyle(OrbitPalette.starlight)
+                    .padding(.bottom,12).allowsHitTesting(false)
+            }
             if let trace { traceButton(trace,graph:graph) }
             controls(viewport: viewport, graph: graph)
                 .padding(.bottom, max(14, bottom > 0 ? 6 : 16))
         }
+    }
+
+    private func catchPlane(_ flight: PaperFlight) {
+        stopInertia()
+        guard let star = Orbit.layout(false).graph.nodes.first(where: { $0.id == "paper-plane" }) else { return }
+        cameraWorld = star.position
+        persistCamera()
+        engine.catchPlane(flight)
     }
 
     private func finishTravel(_ scale: CGFloat) {
@@ -311,6 +326,13 @@ struct GridView: View {
                     .accessibilityHidden(true)
                 }
 
+                if engine.welcomeStar && !duo, let star = graph.nodes.first(where: { $0.id == "paper-plane" }) {
+                    FirstStarBeacon()
+                        .position(worldToScreen(star.position,viewport:viewport,zoom:effectiveZoom))
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+
                 if !reduced, let landingID, let star = graph.nodes.first(where: { $0.id == landingID }) {
                     LandingRing(accent: star.accent, solved: engine.solvedIDs.contains(landingID))
                         .position(worldToScreen(star.position, viewport: viewport, zoom: effectiveZoom))
@@ -370,6 +392,11 @@ struct GridView: View {
                     velocity = CGSize(width: -speed.x / scale, height: -speed.y / scale)
                     startInertiaAndElasticSettle(bounds: graph.worldBounds)
                 }, tap: { point, count in
+                    if !duo, let flight = engine.loosePlane,
+                       flight.catches(point,in:viewport,at:ProcessInfo.processInfo.systemUptime,reduced:reduced) {
+                        catchPlane(flight)
+                        return
+                    }
                     let positions = graph.nodes.map { node in
                         let pt = worldToScreen(node.position, viewport: viewport, zoom: zoom)
                         return repelledPosition(for: node, screenPt: pt, viewport: viewport, graph: graph, zoom: zoom)
@@ -389,6 +416,9 @@ struct GridView: View {
                 })
                 .accessibilityHidden(true)
 
+                if !duo, let flight = engine.loosePlane, !observatory {
+                    StrayPlane(flight:flight,tint:OrbitPalette.celestialCyan) { catchPlane(flight) }
+                }
                 mapControls(path,graph,viewport,geo.safeAreaInsets.bottom)
             }
             .contentShape(Rectangle())
@@ -414,7 +444,7 @@ struct GridView: View {
                 }
             }
             .onChange(of: path.open) { old, new in
-                if new > old && engine.isSolved { pendingReveal = (new - 1) * 3 }
+                if new > old && engine.isSolved { pendingReveal = new - 1 }
             }
             .onChange(of: engine.activePuzzleID) { old, id in
                 stopInertia()
@@ -427,13 +457,7 @@ struct GridView: View {
                         transition?.finishEntering()
                     }
                 } else if let old {
-                    let reveal = pendingReveal
-                    pendingReveal = nil
-                    if reduced {
-                        if let reveal { focus(reveal, in: graph) }
-                    } else {
-                        land(on: old, reveal: reveal, graph: graph)
-                    }
+                    if !reduced { land(on:old) }
                 }
             }
             .onChange(of: duo) { _, _ in
@@ -821,7 +845,7 @@ struct GridView: View {
     }
 
     // Share cancellation with map input so touching the sky always takes control.
-    private func land(on id: String, reveal: Int?, graph: ConstellationLayout.MapGraph) {
+    private func land(on id: String) {
         inertiaTask = Task { @MainActor in
             do {
                 try await Task.sleep(for: .milliseconds(315))
@@ -829,8 +853,6 @@ struct GridView: View {
                 landingID = id
                 try await Task.sleep(for: .milliseconds(560))
                 landingID = nil
-                guard let reveal, graph.nodes.indices.contains(reveal), engine.activePuzzleID == nil else { return }
-                travel(graph.nodes[reveal].position, toZoom: 0.93)
             } catch { return }
         }
     }
@@ -881,6 +903,7 @@ struct GridView: View {
         persistCamera(overrideTarget: node.position)
 
         guard engine.activePuzzleID == nil else { return }
+        if node.clusterIndex == pendingReveal { pendingReveal = nil }
         transition?.beginEntering(puzzleID: level.id, anchorUnit: anchorUnit, accent: node.accent)
         if !duo { engine.skyMemory.zoom = zoom }
         engine.chooseStar(level.id)
@@ -898,7 +921,10 @@ struct GridView: View {
         guard !didRestoreCamera else { return }
         didRestoreCamera = true
 
-        if let lastID = transition?.lastPlayedPuzzleID,
+        if engine.welcomeStar && !duo {
+            cameraWorld = .zero
+            zoom = 1
+        } else if let lastID = transition?.lastPlayedPuzzleID,
            let node = graph.nodes.first(where: { $0.id == lastID }) {
             cameraWorld = node.position
             zoom = CGFloat(duo ? savedDuoZoom : savedSoloZoom)

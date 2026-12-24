@@ -15,6 +15,17 @@ final class ScreenSnapshotTests: XCTestCase {
 
         let player = PuzzleEngine(startHardwareLoop: false)
         let size = CGSize(width: 390, height: 844)
+        let intro = try [0.0,0.8,1.2,2.0].map { phase in
+            try renderHostedView(OnboardingView(engine:player,previewProgress:phase),size:size,label:"First Light")
+        }
+        try writeRowSheet(images:intro,itemSize:size,title:"FIRST LIGHT",filename:"first_light.png")
+        let flight = PaperFlight(start:0)
+        let escaped = ZStack {
+            GridView(engine:player,initialZoom:1,initialCameraWorld:.zero)
+            StrayPlane(flight:flight,tint:OrbitPalette.celestialCyan,previewTime:1.35) {}
+        }
+        let mapCatch = try renderHostedView(escaped,size:size,label:"Paper plane")
+        try writeRowSheet(images:[mapCatch],itemSize:size,title:"CATCH",filename:"sky_catch.png")
         let sky = Orbit.layout(false)
         let star = try XCTUnwrap(sky.graph.nodes.first)
         let puzzle = try XCTUnwrap(sky.byID[star.id])

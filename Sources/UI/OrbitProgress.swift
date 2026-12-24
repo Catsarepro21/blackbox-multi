@@ -55,6 +55,7 @@ struct OrbitProgress: Equatable {
 struct OrbitTrail: View {
     let progress: OrbitProgress
     let duo: Bool
+    var highlighted: Int? = nil
     let action: () -> Void
 
     var body: some View {
@@ -66,7 +67,10 @@ struct OrbitTrail: View {
                         .fill(i < progress.open ? color : Color.white.opacity(0.17))
                         .frame(width: 5, height: 5)
                         .overlay {
-                            if progress.crowns.contains(i) {
+                            if highlighted == i {
+                                Circle().fill(Color.white).frame(width:7,height:7)
+                                    .shadow(color:color,radius:4)
+                            } else if progress.crowns.contains(i) {
                                 Circle().stroke(OrbitPalette.solarAmber, lineWidth: 1).padding(-1.5)
                             }
                         }
@@ -82,5 +86,23 @@ struct OrbitTrail: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Find next puzzle")
         .accessibilityValue("\(progress.count) solved. \(progress.open) of \(progress.total) constellations open. \(progress.crowns.count) complete.")
+    }
+}
+
+
+struct FirstStarBeacon: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var expand = false
+
+    var body: some View {
+        Circle().stroke(OrbitPalette.solarAmber,lineWidth:1.4)
+            .frame(width:54,height:54)
+            .scaleEffect(expand ? 1.36 : 1)
+            .opacity(expand ? 0.18 : 1)
+            .onAppear {
+                if !reduced {
+                    withAnimation(.easeInOut(duration:1.15).repeatForever()) { expand = true }
+                }
+            }
     }
 }

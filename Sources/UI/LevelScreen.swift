@@ -46,6 +46,7 @@ struct LevelScreen: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    .overlay { target(0) }
                     .accessibilityLabel("Back to levels")
 
                     Spacer()
@@ -75,6 +76,7 @@ struct LevelScreen: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Circle())
                     }
+                    .overlay { target(1) }
                     .accessibilityLabel(guided ? "Show solution" : "Reveal visual clue")
                     .disabled(showCompletion)
                 }
@@ -185,6 +187,7 @@ struct LevelScreen: View {
                 .padding(.bottom, 16)
             }
         }
+        .coordinateSpace(name:GravityRun.space)
         .foregroundStyle(OrbitPalette.starlight)
         .onTwoFingerLongPress(minimumPressDuration: 0.65) {
             if puzzle.id != "umbra" && puzzle.id != "pinhole" { leave() }
@@ -203,6 +206,12 @@ struct LevelScreen: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(solution)
+        }
+    }
+
+    @ViewBuilder private func target(_ side: Int) -> some View {
+        if puzzle.id == "gravity-well" && !showCompletion {
+            GravityTarget(side:side,caught:engine.gravity.absorbed.contains(side))
         }
     }
 

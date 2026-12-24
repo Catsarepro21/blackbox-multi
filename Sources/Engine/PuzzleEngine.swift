@@ -136,6 +136,9 @@ final class PuzzleEngine {
     func unlockedFloor(duo: Bool) -> Int { inheritedGroups[duo ? 1 : 0] }
 
     static let solvedIDsKey = "blackbox_multi_solved_ids"
+    static let firstLightKey = "orbit.firstLight.v1"
+    private var ownsIntroMotion = false
+    var welcomeStar = false
     static let onboardedKey = "blackbox_multi_onboarded"
     static let exitHintShownKey = "blackbox_multi_exit_hint_shown"
     private static let tickIntervalNanoseconds: UInt64 = 66_666_667 // ~15 Hz
@@ -167,7 +170,7 @@ final class PuzzleEngine {
             userDefaults.set(inheritedGroups, forKey: Self.mapKey)
         }
         self.zenithComplete = userDefaults.bool(forKey: Self.zenithKey)
-        self.isOnboarded = userDefaults.bool(forKey: Self.onboardedKey)
+        self.isOnboarded = userDefaults.bool(forKey: Self.firstLightKey)
         self.hasShownExitHint = userDefaults.bool(forKey: Self.exitHintShownKey)
 
         configureCallbacks()
@@ -176,7 +179,25 @@ final class PuzzleEngine {
     // MARK: - Pairing & Lifecycle
 
     var outside = OutsideRun()
+    var gravity = GravityRun()
     var skyMemory = SkyMemory()
+    private(set) var loosePlane: PaperFlight?
+
+    func throwPlane(from point: CGPoint, dx: Double, edge: Double, projected: Double) {
+        guard activePuzzleID == "paper-plane", !isSolved, !outside.done,
+              PaperFlight.launched(from:point,dx:dx,edge:edge,projected:projected) else { return }
+        let flight = PaperFlight(start:ProcessInfo.processInfo.systemUptime)
+        markAlignment()
+        exitPuzzle()
+        loosePlane = flight
+    }
+
+    func catchPlane(_ flight: PaperFlight) {
+        guard loosePlane == flight, activePuzzleID == nil, !exploringTogether else { return }
+        enterPuzzle("paper-plane")
+        // Let the ordinary hold, save and completion paths own the award.
+        if activePuzzleID == "paper-plane" { outside.done = true }
+    }
 
     func outsideScene(_ phase: ScenePhase) {
         guard let puzzle = activePuzzle as? OutsidePuzzle, puzzle.mode == .solo, !isSolved else { return }
@@ -328,30 +349,37 @@ final class PuzzleEngine {
     // MARK: - Onboarding & Exit Hint
 
     func beginOnboardingMotion() {
-        if startHardwareLoop { startEvaluationLoop() }
+        guard startHardwareLoop, activePuzzleID == nil, !ownsIntroMotion else { return }
+        ownsIntroMotion = true
         sensorHub.activate(.motion)
         hapticEngine.prepare()
     }
 
     func endOnboardingMotion() {
-        if activePuzzle == nil { stopLoop() }
-        sensorHub.deactivate(.motion)
-        hapticEngine.stopContinuous()
+        if ownsIntroMotion {
+            ownsIntroMotion = false
+            sensorHub.deactivate(.motion)
+        }
+        if activePuzzleID == nil { hapticEngine.stopContinuous() }
     }
 
     func updateOnboardingHaptic(_ progress: Double) {
+        guard startHardwareLoop, activePuzzleID == nil else { return }
         hapticEngine.updateProgress(progress)
     }
 
-    func completeOnboarding() {
+    func completeOnboarding(skipped: Bool = false) {
+        endOnboardingMotion()
+        welcomeStar = !skipped && solvedIDs.isEmpty
         isOnboarded = true
         userDefaults.set(true, forKey: Self.onboardedKey)
-        if activePuzzle == nil { stopLoop() }
-        sensorHub.deactivate(.motion)
-        hapticEngine.playSolveSnap()
+        userDefaults.set(true, forKey: Self.firstLightKey)
+        if !skipped && startHardwareLoop { hapticEngine.playSolveSnap() }
     }
 
     func resetOnboarding() {
+        welcomeStar = false
+        userDefaults.removeObject(forKey: Self.firstLightKey)
         isOnboarded = false
         hasShownExitHint = false
         userDefaults.removeObject(forKey: Self.onboardedKey)
@@ -371,6 +399,9 @@ final class PuzzleEngine {
 
         if puzzle.mode == .solo && connectionState != .idle { stopPairing() }
         if puzzle.mode == .coop && broadcast && !isHost && !isSimulatorOverrideEnabled { return }
+        loosePlane = nil
+        welcomeStar = false
+        if ownsIntroMotion { endOnboardingMotion() }
         tone.stop()
         interrupted = nil
         guidance = OrbitGuidance()
@@ -378,6 +409,7 @@ final class PuzzleEngine {
         pendingTouch = nil
         roundID = round
         outside = OutsideRun()
+        gravity = GravityRun()
         if puzzle.mode == .solo {
             outside.done = skyMemory.visit(id)
             if id == "keystone" {
@@ -727,6 +759,7 @@ final class PuzzleEngine {
         inheritedGroups = [4, 4]
         userDefaults.set(inheritedGroups, forKey: Self.mapKey)
         skyMemory = SkyMemory()
+        loosePlane = nil
         solvedIDs.removeAll()
         zenithComplete = false
         userDefaults.removeObject(forKey: Self.zenithKey)

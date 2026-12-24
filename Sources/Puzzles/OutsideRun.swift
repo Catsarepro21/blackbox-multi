@@ -86,7 +86,7 @@ struct OutsideRun {
     var time = 0.0
     var sampledAt = 0.0
     static let animated: Set<String> = [
-        "kite","keyhole","paper-plane","sundial","incline","switch-horizon",
+        "kite","keyhole","sundial","incline","switch-horizon",
         "pendulum","solo-stillness","hourglass","switch-twilight","metronome","umbilical","firefly","echo-clap"
     ]
 
@@ -187,8 +187,6 @@ struct OutsideRun {
         time += dt
         let shake = a.userAccelerationMagnitude
         switch id {
-        case "paper-plane":
-            if step == 1 && time-mark > 2.8 { step = 0 }
         case "heartbeat":
             if pressed {
                 let elapsed = time-mark

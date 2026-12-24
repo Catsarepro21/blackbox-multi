@@ -2,6 +2,10 @@
 
 An iOS 17+ game with 63 solo and 42 two-phone puzzles. Move your phone or change a setting to interact with the scene. Hum to fly a kite, take a picture of a stamp or uncover a path between stars. Tap the question mark once for visual guidance and again for the solution or pinch inward to leave a puzzle. Solved stars glow on this phone. Opening a completed puzzle starts a fresh attempt.
 
+First Light plays once on first launch or upgrade from the original calibration. Pull the star down, let go, then tilt sideways or slide the moon with one finger. Pinch inward to reveal the map. Skip goes straight to the sky. Replay First Light from the Observatory at any time. The introduction never awards a solve or clears saved progress.
+
+Paper Plane can leave its level. Flick it right and catch it on the map. It keeps flying until you catch it or enter another puzzle. Reduce Motion gives it a fixed landing spot. Gravity Well can pull light from both top buttons. New constellations light up on the trail without moving your camera.
+
 Solo and Together each have one continuous map. Five solo and four shared constellations start open, including the first two former Nova groups. Existing solves, completed trios and prior unlocks carry over. Solve one puzzle to reveal another constellation, then two more for each additional group. Complete a trio to earn a gold orbit. Tap the trail at the top to find an open puzzle.
 
 The second solo trio explores sharing, reflection and time away from Orbit. The comet can be copied locally without sending it. Orbit accepts only a deliberate paste and never needs camera access for the mirror. Look beyond the canvas. A map gesture, a system control or a friend’s screen may be the missing piece. With automatic clues on, small input icons appear after eight seconds. Direction hints follow and the question mark lights up after two minutes. The new kinetic puzzles include timing, screenshot, altitude and sound challenges. Tap the question mark once to see stage markers. Use the same 105-level build on both phones. Older builds use a different discovery version.

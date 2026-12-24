@@ -58,18 +58,20 @@ extension OutsideCanvas {
             if r.aligned(id) { d.light(0,-90,7,white) }
             if engine.skyMemory.seekingSeal { d.line([0,46,13,62,0,78,-13,62,0,46],.orange,2) }
         case "paper-plane":
-            let x: Double = r.step == 1 ? min(-116,-167+(t-r.mark)*80) : Double(finger?.x ?? -49)
-            let p = d.at(x,r.step == 1 ? 0 : Double(finger?.y ?? 0))
-            p.line([-27,-22,34,0,-27,22,-13,0],nil,2,fill:0.27)
-            p.line([-13,0,34,0],white)
-            if r.step == 0 {
+            let dragging = r.pressed && finger != nil
+            let x = dragging ? Double(finger?.x ?? -49) : -49
+            let y = dragging ? Double(finger?.y ?? 0) : 0
+            let tilt = min(0.65,max(-0.65,y/125))
+            let p = d.at(x,y,tilt)
+            if r.done {
+                d.oval(0,0,42,42,white)
+                PaperFlight.paint(d.at(0,0))
+            } else {
+                d.thread(-138,25,-98,-12,x-15,y,faint)
+                PaperFlight.paint(p)
                 for i in 0...5 { d.light(58+Double(i)*17,0,Double(i)*0.55+1,faint) }
                 d.line([141,-12,154,0,141,12],white)
-            } else {
-                d.oval(x,0,36,36,white)
-                for i in 0..<10 where Double(i)*0.28 < 2.8-(t-r.mark) {
-                    d.oval(-68+Double(i)*17,0,2,2,tint,1)
-                }
+                if dragging && x>90 { d.line([150,-22,163,0,150,22],tint,3) }
             }
         case "sundial":
             d.rays(12,94,105,nil,3)
@@ -141,14 +143,6 @@ extension OutsideCanvas {
                 d.thread(-30,-101,-62,-79,30,-89)
                 d.line([19,-96,30,-89,21,-81])
             }
-        case "gravity-well":
-            let y = max(0,finger?.y ?? 0)
-            for i in 0...3 {
-                let depth = 97+Double(i)*10
-                d.oval(0,depth,103-Double(i)*18,13,y>=depth ? white : faint)
-            }
-            d.at(0,y).light(0,0,max(3,37-max(0,y-90)*0.88))
-            if y == 0 { d.line([-9,56,0,65,9,56],white) }
         case "rudder","flux-sweep","return-path","north-star":
             drawMap(d,r)
         case "solo-stillness":

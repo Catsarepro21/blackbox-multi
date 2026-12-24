@@ -7,6 +7,7 @@ struct Observatory: View {
     @AppStorage("orbit.sound") private var sound = true
     @AppStorage("orbit.haptics") private var haptics = true
     @State private var preview = false
+    @State private var replay = false
     @State private var reset = false
     @State private var help = false
     @State private var finale = false
@@ -62,6 +63,15 @@ struct Observatory: View {
                     }
                     .tint(OrbitPalette.auroraMint)
                     .padding(18).background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22))
+                    Button {
+                        if engine.exploringTogether { engine.stopPairing() }
+                        replay = true
+                    } label: {
+                        Label("Replay First Light", systemImage:"sparkles")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(OrbitPalette.celestialCyan)
+                            .frame(minHeight:44)
+                    }
                     Button("Reset progress", role: .destructive) { reset = true }
                         .font(.footnote).padding(6)
                     Text("Orbit \(build)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -90,6 +100,9 @@ struct Observatory: View {
             }
         }
         .preferredColorScheme(.dark)
+        .fullScreenCover(isPresented:$replay) {
+            OnboardingView(engine:engine,onReplayEnd:{ replay = false })
+        }
         .fullScreenCover(isPresented: $finale) { ZenithView(engine: engine) }
         .onAppear { engine.skyMemory.observatory = true }
         .onChange(of: engine.activePuzzleID) { _, id in if id != nil { dismiss() } }

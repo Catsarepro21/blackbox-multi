@@ -21,6 +21,7 @@ struct OutsideCanvas: View {
         Group {
             switch id {
             case "shutter","solo-contrast","spectrum": PrintView(engine:engine,id:id)
+            case "gravity-well": GravityWell(engine:engine,tint:tint)
             case "fold": LetterView(engine:engine)
             case "switch-hush","whisper-shout","volume-ladder","horizon-spin": keyboard
             case "switch-reserve": carousel
@@ -180,7 +181,14 @@ struct OutsideCanvas: View {
                 }
             }.onEnded { v in
                 guard !engine.isSolved else { return }
-                finish(local(v.startLocation), local(v.location),v.location,size)
+                if id == "paper-plane" {
+                    let a = local(v.startLocation)
+                    let b = local(v.location)
+                    let end = local(v.predictedEndLocation)
+                    engine.throwPlane(from:a,dx:b.x-a.x,edge:size.width-v.location.x,projected:end.x-a.x)
+                } else {
+                    finish(local(v.startLocation), local(v.location),v.location,size)
+                }
                 finger = nil
             })
             .simultaneousGesture(MagnifyGesture().onChanged { v in
@@ -206,6 +214,7 @@ struct OutsideCanvas: View {
                 engine.outside.mark = run.time
                 engine.outside.wrong = false
             }
+        case "paper-plane": engine.outside.pressed = hypot(p.x+49,p.y)<52
         case "keyhole": engine.outside.pressed = hypot(p.x,p.y)<65 || (abs(p.y)<28 && (0...112).contains(p.x))
         case "firefly":
             let bug = fly(run)
@@ -229,9 +238,6 @@ struct OutsideCanvas: View {
                 engine.outside.echoing = run.latched
             }
         case "keyhole": engine.outside.pressed = false
-        case "paper-plane":
-            if run.step == 0 && hypot(a.x+49,a.y)<50 && dx > 70 && point.x > size.width-32 { engine.outside.step = 1; engine.outside.mark = run.time }
-            else if run.step == 1 && a.x < -87 && abs(a.y)<58 && run.time-run.mark < 2.8 { engine.outside.done = true }
         case "sundial":
             let angle = atan2(b.x,-b.y)
             let hour = Calendar.current.component(.hour,from:Date())%12
@@ -251,7 +257,6 @@ struct OutsideCanvas: View {
             engine.outside.choice = b.x<0 ? 1 : 2
             engine.outside.step = 0
             engine.outside.latched = false
-        case "gravity-well": engine.outside.done = abs(a.y)<70 && b.y>=127 && b.y-a.y>80
         case "switch-twilight": engine.outside.done = run.revealed && hypot(b.x,b.y)<70
         case "covert-ops":
             if run.latched {
