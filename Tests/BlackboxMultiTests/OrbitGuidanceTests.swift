@@ -80,4 +80,15 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertGreaterThan(crown.count, solve.count)
         XCTAssertGreaterThan(nudge.count, tap.count)
     }
+
+    @MainActor func testWarmthDetentBuckets() {
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.0), 0)
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.49), 0)
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.50), 1)
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.74), 1)
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.75), 2)
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.89), 2)
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 0.90), 3)
+        XCTAssertEqual(PuzzleEngine.warmthBucket(for: 1.0), 3)
+    }
 }

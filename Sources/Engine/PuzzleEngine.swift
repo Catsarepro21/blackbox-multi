@@ -132,6 +132,21 @@ final class PuzzleEngine {
         tone.play(cue: .solve(streak: solveStreak, crown: true))
     }
 
+    func playStarTap() {
+        hapticEngine.playStarSelect()
+        if startHardwareLoop, !isSimulatorOverrideEnabled,
+           userDefaults.object(forKey: "orbit.sound") as? Bool != false {
+            tone.play(cue: .tap)
+        }
+    }
+
+    static func warmthBucket(for closeness: Double) -> Int {
+        if closeness >= 0.90 { return 3 }
+        if closeness >= 0.75 { return 2 }
+        if closeness >= 0.50 { return 1 }
+        return 0
+    }
+
     func finishZenith() {
         guard canOpenZenith else { return }
         zenithComplete = true
@@ -282,7 +297,10 @@ final class PuzzleEngine {
     @ObservationIgnored private let tone = OrbitTone()
     @ObservationIgnored private var guidance = OrbitGuidance()
     private(set) var guidanceBonus = 0
+        lastWarmthBucket = 0
     private(set) var solveStreak = 0
+        lastWarmthBucket = 0
+    @ObservationIgnored private var lastWarmthBucket = 0
     var peerUWB: Bool?
     var sensorNotice: String?
     var waitingForPeer = false
@@ -695,11 +713,25 @@ final class PuzzleEngine {
             let isNewSolve = solvedIDs.insert(puzzle.id).inserted
             if isNewSolve { solveStreak += 1 }
             persistSolvedIDs()
-            finishCapture(completedCrown: isNewSolve && completedConstellation(containing: puzzle))
-            hapticEngine.playSolveSnap()
+            let crown = isNewSolve && completedConstellation(containing: puzzle)
+            finishCapture(completedCrown: crown)
+            if crown {
+                hapticEngine.playCrownBurst()
+            } else {
+                hapticEngine.playSolveSnap()
+            }
         } else if stepResult.didEnterOcclusion {
             hapticEngine.playOcclusionTremor()
         } else if !nowSolved && !usesCoverGuide {
+            let bucket = Self.warmthBucket(for: closeness)
+            if progress <= 0.01 {
+                if bucket > lastWarmthBucket {
+                    hapticEngine.playWarmthDetent(level: bucket)
+                    lastWarmthBucket = bucket
+                } else if closeness < 0.40 {
+                    lastWarmthBucket = 0
+                }
+            }
             hapticEngine.updateProgress(progress)
         }
     }
@@ -769,7 +801,11 @@ final class PuzzleEngine {
             let crown = activePuzzle.map { completedConstellation(containing: $0) } ?? false
             solveStreak += 1
             finishCapture(completedCrown: crown)
-            hapticEngine.playSolveSnap()
+            if crown {
+                hapticEngine.playCrownBurst()
+            } else {
+                hapticEngine.playSolveSnap()
+            }
         } else if packet.stage > previousStage && !usesCoverGuide {
             hapticEngine.playStageTick()
             playTone(.stage(packet.stage))

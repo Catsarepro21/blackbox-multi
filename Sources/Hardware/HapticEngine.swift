@@ -271,6 +271,87 @@ final class HapticEngine {
         }
     }
 
+    func playStarSelect() {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+
+        let tap = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.42),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.72)
+            ],
+            relativeTime: 0.0
+        )
+        do {
+            let pattern = try CHHapticPattern(events: [tap], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
+    /// Precision safe-dial detent as closeness crosses 50% (1), 75% (2), and 90% (3).
+    func playWarmthDetent(level: Int) {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+
+        let clamped = max(1, min(3, level))
+        let intensity: Float = [0.26, 0.42, 0.58][clamped - 1]
+        let sharpness: Float = [0.36, 0.58, 0.78][clamped - 1]
+        let tick = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+            ],
+            relativeTime: 0.0
+        )
+        do {
+            let pattern = try CHHapticPattern(events: [tick], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
+    /// Celebratory 3-pulse ascending burst when completing a 3-star constellation crown.
+    func playCrownBurst() {
+        stopCover()
+        stopContinuous()
+
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+
+        let pulses: [(Double, Float, Float)] = [
+            (0.00, 0.72, 0.65),
+            (0.09, 0.88, 0.82),
+            (0.18, 1.00, 0.96)
+        ]
+        let events = pulses.map { time, intensity, sharpness in
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                ],
+                relativeTime: time
+            )
+        }
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
     func stopContinuous() {
         if isContinuousPlaying {
             try? continuousPlayer?.stop(atTime: CHHapticTimeImmediate)
