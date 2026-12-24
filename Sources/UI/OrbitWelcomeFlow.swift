@@ -1,457 +1,448 @@
 import SwiftUI
 
-enum OrbitWelcomeStep: Int, CaseIterable, Sendable {
-    case welcome = 0
-    case sensors = 1
-    case sky = 2
+enum OrbitWelcomeBeat: Int, CaseIterable, Sendable {
+    case dodgeAndTilt = 0
+    case reverseTilt = 1
+    case pinchToSky = 2
 
-    var next: OrbitWelcomeStep {
-        OrbitWelcomeStep(rawValue: min(Self.allCases.count - 1, rawValue + 1)) ?? .sky
-    }
-
-    var previous: OrbitWelcomeStep {
-        OrbitWelcomeStep(rawValue: max(0, rawValue - 1)) ?? .welcome
-    }
-
-    var isLast: Bool { self == .sky }
-
-    var progressFraction: Double {
-        Double(rawValue + 1) / Double(Self.allCases.count)
+    var next: OrbitWelcomeBeat {
+        OrbitWelcomeBeat(rawValue: min(Self.allCases.count - 1, rawValue + 1)) ?? .pinchToSky
     }
 }
 
-/// Tactile, Blackbox-inspired 3-step onboarding before First Light.
+/// Pure, tactile Blackbox-style onboarding on a single continuous OLED canvas.
+/// Zero feature-card slides: breaks the tap habit, teaches physical tilt, then teaches pinch-out to enter the sky.
 struct OrbitWelcomeFlow: View {
     let engine: PuzzleEngine
 
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
-    @State private var step: OrbitWelcomeStep = .welcome
-    @State private var dragX: CGFloat = 0
-    @State private var orbLit = false
 
-    static func tiltProgress(roll: Double, dragX: Double) -> Double {
-        let tilt = abs(roll) / 0.58
-        let drag = abs(dragX) / 86.0
+    @State private var beat: OrbitWelcomeBeat = .dodgeAndTilt
+    @State private var tapCount = 0
+    @State private var recoilAt: Double = -10
+    @State private var recoilSign: Double = 1
+    @State private var dragX: CGFloat = 0
+    @State private var beatStartedAt: Double = Date.timeIntervalSinceReferenceDate
+    @State private var pinchScale: CGFloat = 1.0
+    @State private var finishing = false
+    @State private var lockedTargetSign: Double = 1.0
+
+    static func dodgeMessage(forTapCount count: Int) -> String {
+        switch count {
+        case ...0: return ""
+        case 1: return "No touching."
+        case 2: return "Seriously. Move your phone."
+        default: return "Tip your phone sideways."
+        }
+    }
+
+    static func directionalProgress(roll: Double, dragX: Double, targetSign: Double) -> Double {
+        let tilt = (roll * targetSign) / 0.56
+        let drag = (dragX * targetSign) / 88.0
         return min(1.0, max(0.0, max(tilt, drag)))
     }
 
+    static func anySideProgress(roll: Double, dragX: Double) -> (progress: Double, sign: Double) {
+        let right = directionalProgress(roll: roll, dragX: dragX, targetSign: 1)
+        let left = directionalProgress(roll: roll, dragX: dragX, targetSign: -1)
+        return right >= left ? (right, 1) : (left, -1)
+    }
+
+    static func pinchProgress(magnification: Double) -> Double {
+        let clamped = min(1.0, max(0.72, magnification))
+        return (1.0 - clamped) / (1.0 - 0.72)
+    }
+
     var body: some View {
-        let active = !reduced && scenePhase == .active
+        let active = !reduced && scenePhase == .active && !finishing
         ZStack {
             OrbitPalette.oledBlack.ignoresSafeArea()
             OrbitStarfield(
                 parallaxOffset: active
-                    ? CGSize(width: engine.visualLocal.roll * 18, height: engine.visualLocal.pitch * 12)
+                    ? CGSize(width: engine.visualLocal.roll * 20, height: engine.visualLocal.pitch * 14)
                     : .zero,
-                tint: stepAccent
+                tint: beatAccent
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                topBar
-                    .padding(.horizontal, 20)
-                    .padding(.top, 12)
+            TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced), paused: !active)) { timeline in
+                let now = active ? timeline.date.timeIntervalSinceReferenceDate : beatStartedAt
+                let elapsed = max(0, now - beatStartedAt)
+                let roll = active ? engine.visualLocal.roll : 0
+                let recoilAge = now - recoilAt
+                let recoilOffset = (recoilAge >= 0 && recoilAge < 0.45)
+                    ? sin(recoilAge * 36) * exp(-recoilAge * 7.5) * 18.0 * recoilSign
+                    : 0.0
 
-                Spacer(minLength: 16)
+                let eval = currentProgress(roll: roll, dragX: Double(dragX))
+                let visualX = orbVisualOffset(roll: roll, dragX: Double(dragX), recoil: recoilOffset)
 
-                Group {
-                    switch step {
-                    case .welcome:
-                        welcomeStage(active: active)
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
-                    case .sensors:
-                        sensorStage(active: active)
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
-                    case .sky:
-                        skyStage
-                            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96)), removal: .opacity))
+                ZStack {
+                    Canvas { context, size in
+                        drawScene(
+                            &context,
+                            size: size,
+                            time: now,
+                            elapsed: elapsed,
+                            visualX: visualX,
+                            progress: eval.progress,
+                            pinch: Double(pinchScale)
+                        )
+                    }
+                    .scaleEffect(beat == .pinchToSky ? max(0.74, pinchScale) : 1.0)
+                    .opacity(finishing ? 0 : 1)
+
+                    VStack {
+                        // Ultra-minimal top bar: 3 tiny constellation pearls + faint skip
+                        HStack {
+                            Color.clear.frame(width: 44, height: 44)
+                            Spacer()
+                            HStack(spacing: 10) {
+                                ForEach(OrbitWelcomeBeat.allCases, id: \.rawValue) { item in
+                                    let lit = item.rawValue < beat.rawValue || finishing
+                                    let current = item == beat && !finishing
+                                    Circle()
+                                        .fill(lit ? OrbitPalette.solarAmber : (current ? beatAccent : Color.white.opacity(0.18)))
+                                        .frame(width: current ? 7 : 5, height: current ? 7 : 5)
+                                        .shadow(color: lit ? OrbitPalette.solarAmber.opacity(0.7) : .clear, radius: 4)
+                                }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Light \(min(3, beat.rawValue + 1)) of 3")
+                            Spacer()
+                            Button {
+                                engine.playStarTap()
+                                engine.beginFirstLight()
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 13, weight: .light))
+                                    .foregroundStyle(OrbitPalette.starlight.opacity(0.36))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Skip introduction")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 6)
+
+                        Spacer()
+
+                        whisperCaption(elapsed: elapsed)
+                            .padding(.horizontal, 32)
+                            .padding(.bottom, 44)
                     }
                 }
-                .animation(reduced ? nil : .spring(response: 0.44, dampingFraction: 0.86), value: step)
-
-                Spacer(minLength: 20)
-
-                bottomActions
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 26)
+                .onChange(of: eval.reached) { _, reached in
+                    if reached {
+                        advanceFromTilt(sign: eval.sign)
+                    }
+                }
             }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard beat != .pinchToSky, !finishing else { return }
+                        if abs(value.translation.width) > 10 {
+                            dragX = max(-96, min(96, value.translation.width))
+                        }
+                    }
+                    .onEnded { value in
+                        guard !finishing else { return }
+                        if beat == .pinchToSky {
+                            let elapsed = Date.timeIntervalSinceReferenceDate - beatStartedAt
+                            if abs(value.translation.width) <= 10 && abs(value.translation.height) <= 10 && elapsed >= 3.2 {
+                                completeIntoSky()
+                            }
+                            return
+                        }
+                        if abs(value.translation.width) <= 10 && abs(value.translation.height) <= 10 {
+                            handlePlayfulTap()
+                        }
+                        withAnimation(reduced ? nil : .spring(response: 0.34, dampingFraction: 0.78)) {
+                            dragX = 0
+                        }
+                    }
+            )
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        guard beat == .pinchToSky, !finishing else { return }
+                        pinchScale = min(1.08, max(0.66, value.magnification))
+                        if value.magnification <= 0.76 {
+                            completeIntoSky()
+                        }
+                    }
+                    .onEnded { value in
+                        guard beat == .pinchToSky, !finishing else { return }
+                        if value.magnification <= 0.80 {
+                            completeIntoSky()
+                        } else {
+                            withAnimation(reduced ? nil : .spring(response: 0.36, dampingFraction: 0.8)) {
+                                pinchScale = 1.0
+                            }
+                        }
+                    }
+            )
         }
         .foregroundStyle(OrbitPalette.starlight)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityPrompt)
+        .accessibilityAdjustableAction { _ in
+            switch beat {
+            case .dodgeAndTilt: advanceFromTilt(sign: 1)
+            case .reverseTilt: advanceFromTilt(sign: -lockedTargetSign)
+            case .pinchToSky: completeIntoSky()
+            }
+        }
         .onAppear {
+            beatStartedAt = Date.timeIntervalSinceReferenceDate
             engine.setWelcomeMotionActive(true)
         }
         .onDisappear {
             engine.setWelcomeMotionActive(false)
         }
         .onChange(of: scenePhase) { _, phase in
-            engine.setWelcomeMotionActive(phase == .active)
+            engine.setWelcomeMotionActive(phase == .active && !finishing)
         }
     }
 
-    private var stepAccent: Color {
-        switch step {
-        case .welcome: return OrbitPalette.celestialCyan
-        case .sensors: return orbLit ? OrbitPalette.solarAmber : OrbitPalette.celestialCyan
-        case .sky: return OrbitPalette.lunarViolet
+    private var beatAccent: Color {
+        switch beat {
+        case .dodgeAndTilt: return OrbitPalette.celestialCyan
+        case .reverseTilt: return OrbitPalette.solarAmber
+        case .pinchToSky: return OrbitPalette.auroraMint
         }
     }
 
-    private var topBar: some View {
-        HStack {
-            if step != .welcome {
-                Button {
-                    engine.playStarTap()
-                    withAnimation(reduced ? nil : .spring(response: 0.36, dampingFraction: 0.86)) {
-                        step = step.previous
-                    }
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(OrbitPalette.starlight.opacity(0.72))
-                        .frame(width: 40, height: 40)
-                        .background(Color.white.opacity(0.06), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Previous step")
-            } else {
-                Color.clear.frame(width: 40, height: 40)
-            }
-
-            Spacer()
-
-            HStack(spacing: 7) {
-                ForEach(OrbitWelcomeStep.allCases, id: \.rawValue) { item in
-                    let isCurrent = item == step
-                    let isDone = item.rawValue < step.rawValue
-                    Capsule()
-                        .fill(isCurrent ? stepAccent : (isDone ? stepAccent.opacity(0.55) : Color.white.opacity(0.18)))
-                        .frame(width: isCurrent ? 26 : 8, height: 4.5)
-                        .animation(reduced ? nil : .spring(response: 0.34, dampingFraction: 0.82), value: step)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Step \(step.rawValue + 1) of \(OrbitWelcomeStep.allCases.count)")
-
-            Spacer()
-
-            Button {
-                engine.playStarTap()
-                engine.beginFirstLight()
-            } label: {
-                Text("Skip")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(OrbitPalette.dimStarlight)
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 40)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Skip introduction and start First Light")
+    private var accessibilityPrompt: String {
+        switch beat {
+        case .dodgeAndTilt: return "A glowing star between two sockets. Tilt your phone sideways to light it."
+        case .reverseTilt: return "First light locked. Tilt your phone the opposite way to light the second socket."
+        case .pinchToSky: return "Both lights active. Pinch inward to step back into the constellation sky."
         }
     }
 
-    private func welcomeStage(active: Bool) -> some View {
-        VStack(spacing: 26) {
-            TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced), paused: !active)) { timeline in
-                let t = active ? timeline.date.timeIntervalSinceReferenceDate : 0
-                let tiltX = active ? engine.visualLocal.roll * 14 : 0
-                let tiltY = active ? engine.visualLocal.pitch * 10 : 0
-                Canvas { context, size in
-                    let c = CGPoint(x: size.width * 0.5 + tiltX, y: size.height * 0.5 + tiltY)
-                    let baseR = min(size.width, size.height) * 0.34
-                    let pulse = 1.0 + 0.045 * sin(t * 2.1)
+    private func currentProgress(roll: Double, dragX: Double) -> (progress: Double, sign: Double, reached: Bool) {
+        switch beat {
+        case .dodgeAndTilt:
+            let any = Self.anySideProgress(roll: roll, dragX: dragX)
+            return (any.progress, any.sign, any.progress >= 0.86)
+        case .reverseTilt:
+            let target = -lockedTargetSign
+            let prog = Self.directionalProgress(roll: roll, dragX: dragX, targetSign: target)
+            return (prog, target, prog >= 0.86)
+        case .pinchToSky:
+            return (Self.pinchProgress(magnification: Double(pinchScale)), 0, false)
+        }
+    }
 
-                    OrbitDraw.astrolabeRing(&context, center: c, radius: baseR * 1.18, color: OrbitPalette.starlight.opacity(0.14), lineWidth: 0.9)
-                    OrbitDraw.astrolabeRing(&context, center: c, radius: baseR * 0.78, color: OrbitPalette.celestialCyan.opacity(0.18), lineWidth: 0.8)
+    private func orbVisualOffset(roll: Double, dragX: Double, recoil: Double) -> Double {
+        guard beat != .pinchToSky else { return 0 }
+        let raw = abs(dragX) > 2 ? dragX : max(-92.0, min(92.0, roll * 145.0))
+        return max(-92.0, min(92.0, raw)) + recoil
+    }
 
-                    for (tilt, speed, col) in [(-0.46, 0.28, OrbitPalette.celestialCyan), (0.58, -0.22, OrbitPalette.solarAmber)] {
-                        var layer = context
-                        layer.translateBy(x: c.x, y: c.y)
-                        layer.rotate(by: .radians(tilt + sin(t * speed) * 0.08))
-                        let rx = baseR * 1.08
-                        let ry = baseR * 0.42
-                        OrbitDraw.luminousStroke(
-                            &layer,
-                            path: Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)),
-                            color: col.opacity(0.84),
-                            lineWidth: 1.5,
-                            glowOpacity: 0.22
-                        )
-                    }
+    private func handlePlayfulTap() {
+        tapCount += 1
+        recoilSign = tapCount.isMultiple(of: 2) ? -1.0 : 1.0
+        recoilAt = Date.timeIntervalSinceReferenceDate
+        engine.markAlignment()
+    }
 
-                    OrbitDraw.celestialBody(
-                        &context,
-                        center: c,
-                        radius: 10.5 * pulse,
-                        color: OrbitPalette.celestialCyan,
-                        bloomScale: 3.1,
-                        bloomIntensity: 0.34
-                    )
-                }
+    private func advanceFromTilt(sign: Double) {
+        guard !finishing else { return }
+        dragX = 0
+        beatStartedAt = Date.timeIntervalSinceReferenceDate
+        if beat == .dodgeAndTilt {
+            lockedTargetSign = sign
+            engine.playWelcomeChime(stage: 0)
+            withAnimation(reduced ? nil : .spring(response: 0.42, dampingFraction: 0.82)) {
+                beat = .reverseTilt
+                tapCount = 0
             }
-            .frame(height: 210)
-            .accessibilityHidden(true)
-
-            VStack(spacing: 12) {
-                Text("ORBIT")
-                    .font(.caption.weight(.semibold))
-                    .tracking(4.5)
-                    .foregroundStyle(OrbitPalette.celestialCyan.opacity(0.85))
-
-                Text("Think outside\nthe screen.")
-                    .font(.system(size: 32, weight: .semibold, design: .rounded))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(OrbitPalette.starlight)
-
-                Text("Your iPhone is the puzzle. Tilt, whisper, dim the display, plug in power, or pair two phones to light every star.")
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(OrbitPalette.dimStarlight)
-                    .lineSpacing(3)
-                    .padding(.horizontal, 28)
+        } else if beat == .reverseTilt {
+            engine.playWelcomeChime(stage: 1)
+            withAnimation(reduced ? nil : .spring(response: 0.48, dampingFraction: 0.84)) {
+                beat = .pinchToSky
+                tapCount = 0
             }
         }
     }
 
-    private func sensorStage(active: Bool) -> some View {
-        VStack(spacing: 22) {
-            TimelineView(.animation(minimumInterval: OrbitPerformance.frameInterval(reduceMotion: reduced), paused: !active)) { timeline in
-                let t = active ? timeline.date.timeIntervalSinceReferenceDate : 0
-                let roll = active ? engine.visualLocal.roll : 0
-                let closeness = orbLit ? 1.0 : Self.tiltProgress(roll: roll, dragX: Double(dragX))
-                let rawOffset = abs(dragX) > 1
-                    ? Double(dragX)
-                    : max(-86.0, min(86.0, roll * 135.0))
-                let clampedOffset = orbLit ? 86.0 : max(-86.0, min(86.0, rawOffset))
-
-                Canvas { context, size in
-                    let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-                    let ringR: CGFloat = 92
-                    let activeColor = orbLit ? OrbitPalette.solarAmber : OrbitPalette.celestialCyan
-
-                    OrbitDraw.astrolabeRing(&context, center: c, radius: ringR, color: activeColor.opacity(0.20 + closeness * 0.35), lineWidth: 1.2)
-                    OrbitDraw.astrolabeRing(&context, center: c, radius: ringR * 0.56, color: OrbitPalette.starlight.opacity(0.08), lineWidth: 0.8)
-
-                    // Left and right catches on the horizontal track
-                    for sign in [-1.0, 1.0] {
-                        let catchPt = CGPoint(x: c.x + CGFloat(sign * 86.0), y: c.y)
-                        let litCatch = orbLit && sign > 0
-                        OrbitDraw.astrolabeRing(
-                            &context,
-                            center: catchPt,
-                            radius: litCatch ? 16 : 13 + CGFloat(sin(t * 2.5) * 1.2),
-                            color: (litCatch ? OrbitPalette.solarAmber : OrbitPalette.solarAmber.opacity(0.45 + closeness * 0.45)),
-                            lineWidth: litCatch ? 2.0 : 1.3
-                        )
-                    }
-
-                    // Horizontal guide track
-                    var track = Path()
-                    track.move(to: CGPoint(x: c.x - 86, y: c.y))
-                    track.addLine(to: CGPoint(x: c.x + 86, y: c.y))
-                    OrbitDraw.luminousStroke(&context, path: track, color: activeColor.opacity(0.24), lineWidth: 1.2, glowOpacity: 0.08)
-
-                    // Live moving orb
-                    let orbCenter = CGPoint(x: c.x + CGFloat(clampedOffset), y: c.y)
-                    OrbitDraw.celestialBody(
-                        &context,
-                        center: orbCenter,
-                        radius: orbLit ? 12.5 : 9.5 + CGFloat(closeness * 2.5),
-                        color: activeColor,
-                        bloomScale: orbLit ? 3.5 : 2.5 + CGFloat(closeness),
-                        bloomIntensity: orbLit ? 0.44 : 0.24 + closeness * 0.18
-                    )
-                }
-                .onChange(of: closeness >= 0.85) { _, reached in
-                    if reached && !orbLit {
-                        orbLit = true
-                        engine.playWelcomeChime()
-                    }
-                }
-            }
-            .frame(height: 204)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 2)
-                    .onChanged { value in
-                        guard !orbLit else { return }
-                        dragX = max(-92, min(92, value.translation.width))
-                    }
-                    .onEnded { _ in
-                        withAnimation(reduced ? nil : .spring(response: 0.35, dampingFraction: 0.78)) {
-                            dragX = 0
-                        }
-                    }
-            )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(orbLit ? "Warm-up star lit" : "Interactive tilt warm-up")
-            .accessibilityHint("Tilt your phone sideways or swipe horizontally to light the star")
-            .accessibilityAdjustableAction { _ in
-                if !orbLit {
-                    orbLit = true
-                    engine.playWelcomeChime()
-                }
-            }
-
-            VStack(spacing: 10) {
-                Text(orbLit ? "You felt it." : "Try tilting your phone.")
-                    .font(.system(size: 26, weight: .semibold, design: .rounded))
-                    .foregroundStyle(orbLit ? OrbitPalette.solarAmber : OrbitPalette.starlight)
-
-                Text(orbLit
-                     ? "Every star listens to your real world — and responds with harmonic tones and subtle haptics as you get closer."
-                     : "Tip your iPhone left or right (or drag the orb) to slide it into either amber catch.")
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(OrbitPalette.dimStarlight)
-                    .lineSpacing(3)
-                    .padding(.horizontal, 28)
-            }
-
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                sensorChip("Motion & Tilt", icon: "gyroscope", color: OrbitPalette.celestialCyan)
-                sensorChip("Sound & Screen", icon: "sun.max", color: OrbitPalette.solarAmber)
-                sensorChip("Power & System", icon: "bolt.fill", color: OrbitPalette.auroraMint)
-                sensorChip("Together Co-op", icon: "iphone.gen3.radiowaves.left.and.right", color: OrbitPalette.lunarViolet)
-            }
-            .padding(.horizontal, 24)
+    private func completeIntoSky() {
+        guard !finishing else { return }
+        finishing = true
+        engine.playWelcomeComplete()
+        withAnimation(reduced ? nil : .easeInOut(duration: 0.34)) {
+            pinchScale = 0.55
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduced ? 0.05 : 0.32)) {
+            engine.beginFirstLight()
         }
     }
 
-    private func sensorChip(_ title: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(color)
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(OrbitPalette.starlight.opacity(0.86))
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-        .padding(.horizontal, 12)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(color.opacity(0.18), lineWidth: 0.75)
-        )
-    }
-
-    private var skyStage: some View {
-        VStack(spacing: 20) {
-            VStack(spacing: 8) {
-                Text("THE CONSTELLATION SKY")
-                    .font(.caption.weight(.semibold))
-                    .tracking(3.2)
-                    .foregroundStyle(OrbitPalette.lunarViolet.opacity(0.9))
-
-                Text("How Orbit unfolds")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded))
-            }
-
-            VStack(spacing: 12) {
-                guideCard(
-                    icon: "sparkles",
-                    color: OrbitPalette.solarAmber,
-                    title: "Constellations & Crowns",
-                    detail: "Stars cluster in trios. Light all three in a group to crown it in gold and unlock deeper skies."
-                )
-                guideCard(
-                    icon: "questionmark.circle",
-                    color: OrbitPalette.celestialCyan,
-                    title: "Gentle Clues, Never Spoilers",
-                    detail: "Tap ? once inside any puzzle for subtle sensor cues, or twice for tiered hints. Pinch out or swipe down to exit."
-                )
-                guideCard(
-                    icon: "person.2.wave.2",
-                    color: OrbitPalette.lunarViolet,
-                    title: "63 Solo · 42 Together",
-                    detail: "Switch to Together in the bottom dock to pair two iPhones nearby over local wireless."
-                )
-            }
-            .padding(.horizontal, 22)
-        }
-    }
-
-    private func guideCard(icon: String, color: Color, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(color)
-                .frame(width: 38, height: 38)
-                .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(OrbitPalette.starlight)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(OrbitPalette.dimStarlight)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.white.opacity(0.10), lineWidth: 0.75)
-        )
-    }
-
-    private var bottomActions: some View {
-        VStack(spacing: 10) {
-            if step.isLast {
-                Button {
-                    engine.playStarTap()
-                    engine.beginFirstLight()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "key.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("Light Your First Star")
-                            .font(.headline.weight(.semibold))
-                    }
-                    .foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(OrbitPalette.celestialCyan, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    engine.playStarTap()
-                    engine.completeOnboarding(skipped: false)
-                } label: {
-                    Text("Explore the Sky First")
+    @ViewBuilder
+    private func whisperCaption(elapsed: Double) -> some View {
+        VStack(spacing: 8) {
+            switch beat {
+            case .dodgeAndTilt:
+                if tapCount > 0 {
+                    Text(Self.dodgeMessage(forTapCount: tapCount))
                         .font(.subheadline.weight(.medium))
+                        .foregroundStyle(tapCount >= 2 ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.85))
+                        .transition(.opacity)
+                } else if elapsed > 3.2 {
+                    Text("No buttons here.")
+                        .font(.subheadline.weight(.regular))
                         .foregroundStyle(OrbitPalette.dimStarlight)
-                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .transition(.opacity)
+                } else {
+                    Text("ORBIT")
+                        .font(.caption.weight(.semibold))
+                        .tracking(5)
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.32))
                 }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                    engine.playStarTap()
-                    withAnimation(reduced ? nil : .spring(response: 0.40, dampingFraction: 0.86)) {
-                        step = step.next
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Text(step == .welcome ? "Begin" : (orbLit ? "Continue" : "Next"))
-                            .font(.headline.weight(.semibold))
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 14, weight: .semibold))
-                    }
-                    .foregroundStyle(step == .sensors && !orbLit ? OrbitPalette.starlight : Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(
-                        (step == .sensors && !orbLit ? Color.white.opacity(0.12) : stepAccent),
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    )
+
+            case .reverseTilt:
+                Text("Now the other way.")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(OrbitPalette.solarAmber.opacity(0.92))
+                    .transition(.opacity)
+
+            case .pinchToSky:
+                Text("Pinch to step back.")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(OrbitPalette.starlight.opacity(0.9))
+                if elapsed >= 3.2 {
+                    Text("or tap to enter")
+                        .font(.caption)
+                        .foregroundStyle(OrbitPalette.dimStarlight.opacity(0.72))
+                        .transition(.opacity)
                 }
-                .buttonStyle(.plain)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(minHeight: 44)
+        .animation(reduced ? nil : .easeInOut(duration: 0.25), value: beat)
+        .animation(reduced ? nil : .easeInOut(duration: 0.2), value: tapCount)
+    }
+
+    private func drawScene(
+        _ context: inout GraphicsContext,
+        size: CGSize,
+        time: Double,
+        elapsed: Double,
+        visualX: Double,
+        progress: Double,
+        pinch: Double
+    ) {
+        let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+        let trackHalf: CGFloat = min(size.width * 0.31, 108)
+        let breath = sin(time * 2.2)
+
+        // Subtle outer astrolabe frame
+        OrbitDraw.astrolabeRing(
+            &context,
+            center: c,
+            radius: trackHalf + 34,
+            color: OrbitPalette.starlight.opacity(0.10 + progress * 0.14),
+            lineWidth: 0.9
+        )
+
+        if beat != .pinchToSky {
+            // Horizontal guide thread
+            var track = Path()
+            track.move(to: CGPoint(x: c.x - trackHalf, y: c.y))
+            track.addLine(to: CGPoint(x: c.x + trackHalf, y: c.y))
+            OrbitDraw.luminousStroke(&context, path: track, color: beatAccent.opacity(0.18), lineWidth: 1.1, glowOpacity: 0.06)
+
+            // Left & right sockets
+            for sign in [-1.0, 1.0] {
+                let pt = CGPoint(x: c.x + CGFloat(sign) * trackHalf, y: c.y)
+                let alreadyLit = (beat == .reverseTilt && sign == lockedTargetSign)
+                let isTarget = (beat == .dodgeAndTilt) || (beat == .reverseTilt && sign == -lockedTargetSign)
+                let col = alreadyLit ? OrbitPalette.solarAmber : (isTarget ? beatAccent : OrbitPalette.starlight.opacity(0.2))
+
+                OrbitDraw.astrolabeRing(
+                    &context,
+                    center: pt,
+                    radius: alreadyLit ? 15 : 13 + CGFloat(breath * 1.3),
+                    color: col.opacity(alreadyLit ? 0.95 : 0.45 + progress * 0.45),
+                    lineWidth: alreadyLit ? 2.0 : 1.3
+                )
+                if alreadyLit {
+                    OrbitDraw.celestialBody(&context, center: pt, radius: 6.5, color: OrbitPalette.solarAmber, bloomScale: 2.8, bloomIntensity: 0.40)
+                }
+            }
+
+            // Moving central star (responds to live tilt or drag; recoils playfully on tap)
+            let orbPt = CGPoint(x: c.x + CGFloat(visualX / 92.0) * trackHalf, y: c.y)
+            OrbitDraw.celestialBody(
+                &context,
+                center: orbPt,
+                radius: 10.5 + CGFloat(progress * 2.5),
+                color: beatAccent,
+                bloomScale: 2.7 + CGFloat(progress * 1.1),
+                bloomIntensity: 0.28 + progress * 0.22
+            )
+
+            // Whisper-quiet tilted phone silhouette only if player stalls (> 4.5s or >= 2 taps)
+            if beat == .dodgeAndTilt && (tapCount >= 2 || elapsed > 4.5) {
+                let tiltAngle = sin(time * 2.3) * 0.34
+                var phoneLayer = context
+                phoneLayer.translateBy(x: c.x, y: c.y + trackHalf + 76)
+                phoneLayer.rotate(by: .radians(tiltAngle))
+                let rect = CGRect(x: -10, y: -18, width: 20, height: 36)
+                let body = Path(roundedRect: rect, cornerRadius: 4.5)
+                OrbitDraw.luminousStroke(&phoneLayer, path: body, color: OrbitPalette.starlight.opacity(0.45), lineWidth: 1.2, glowOpacity: 0.05)
+            }
+        } else {
+            // Beat 3: Both stars orbiting in harmony inside a breathing pinch ring
+            let ringR = (trackHalf + 18) * CGFloat(pinch)
+            let inwardPulse = 1.0 - 0.14 * (0.5 + 0.5 * sin(time * 2.6))
+
+            OrbitDraw.astrolabeRing(
+                &context,
+                center: c,
+                radius: ringR * CGFloat(inwardPulse),
+                color: OrbitPalette.auroraMint.opacity(0.42),
+                lineWidth: 1.4
+            )
+
+            for (tilt, col) in [(-0.46, OrbitPalette.celestialCyan), (0.56, OrbitPalette.solarAmber)] {
+                var layer = context
+                layer.translateBy(x: c.x, y: c.y)
+                layer.rotate(by: .radians(tilt + time * 0.35))
+                let rx = trackHalf * 0.78
+                let ry = trackHalf * 0.30
+                OrbitDraw.luminousStroke(
+                    &layer,
+                    path: Path(ellipseIn: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)),
+                    color: col.opacity(0.82),
+                    lineWidth: 1.4,
+                    glowOpacity: 0.20
+                )
+            }
+
+            // Two paired golden/cyan stars orbiting the center
+            let a = time * 1.4
+            let p1 = CGPoint(x: c.x + CGFloat(cos(a)) * 34, y: c.y + CGFloat(sin(a)) * 18)
+            let p2 = CGPoint(x: c.x - CGFloat(cos(a)) * 34, y: c.y - CGFloat(sin(a)) * 18)
+            OrbitDraw.celestialBody(&context, center: p1, radius: 7.5, color: OrbitPalette.celestialCyan, bloomScale: 2.8, bloomIntensity: 0.35)
+            OrbitDraw.celestialBody(&context, center: p2, radius: 7.5, color: OrbitPalette.solarAmber, bloomScale: 2.8, bloomIntensity: 0.35)
+
+            // Subtle inward pinch chevrons at top-right and bottom-left of the ring
+            let chevronDist = ringR * CGFloat(inwardPulse) + 12
+            for sign in [-1.0, 1.0] {
+                var arrow = Path()
+                let tip = CGPoint(x: c.x + CGFloat(sign * 0.707) * (chevronDist - 8), y: c.y + CGFloat(sign * 0.707) * (chevronDist - 8))
+                let tail = CGPoint(x: c.x + CGFloat(sign * 0.707) * (chevronDist + 6), y: c.y + CGFloat(sign * 0.707) * (chevronDist + 6))
+                arrow.move(to: tail)
+                arrow.addLine(to: tip)
+                OrbitDraw.luminousStroke(&context, path: arrow, color: OrbitPalette.starlight.opacity(0.42), lineWidth: 1.3, glowOpacity: 0.08)
             }
         }
     }

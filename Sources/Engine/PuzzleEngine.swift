@@ -149,9 +149,14 @@ final class PuzzleEngine {
         }
     }
 
-    func playWelcomeChime() {
-        hapticEngine.playWarmthDetent(level: 3)
-        playTone(.stage(1))
+    func playWelcomeChime(stage: Int = 1) {
+        hapticEngine.playWarmthDetent(level: min(3, max(1, stage + 2)))
+        playTone(.stage(stage))
+    }
+
+    func playWelcomeComplete() {
+        hapticEngine.playCrownBurst()
+        playTone(.solve(streak: 0, crown: true))
     }
 
     static func warmthBucket(for closeness: Double) -> Int {
