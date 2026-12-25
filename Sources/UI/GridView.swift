@@ -9,7 +9,9 @@ enum Orbit {
     // then iOS controls, sound/power, and clever fourth-wall meta puzzles later.
     static let soloOrder = [
         "keyhole", "pendulum", "firefly",
+        "plumb-triad", "four-winds", "thermal-lift",
         "covert-ops", "kinetic-jolt", "hourglass",
+        "three-voices", "solstice", "hush-and-roar",
         "umbra", "counterclock", "solo-stillness",
         "switch-phase", "coin-flip", "buried-light",
         "kite", "seesaw-key", "heartbeat",
@@ -34,6 +36,7 @@ enum Orbit {
     ]
 
     static let duoOrder = [
+        "pass-the-light", "opposite-worlds", "ghost-flip",
         "twins", "bookends", "waltz",
         "right-angle", "mirror", "see-saw",
         "drawbridge", "scissors", "dock",
@@ -647,6 +650,29 @@ struct GridView: View {
             OrbitDraw.radialBloom(&context, center: sc, radius: r, color: accent, intensity: 0.075 * dimFactor)
         }
 
+        // 2b. Subtle periodic OLED shooting star across the open sky (alive map easter egg)
+        if !reduced {
+            let period = 11.0
+            let cycle = floor(time / period)
+            let localT = time.truncatingRemainder(dividingBy: period)
+            if localT < 0.95 {
+                let p = CGFloat(localT / 0.95)
+                let seed = Int(cycle) * 31 + 7
+                let startX = size.width * (0.15 + 0.70 * CGFloat(OrbitDraw.hash01(seed)))
+                let startY = size.height * (0.12 + 0.35 * CGFloat(OrbitDraw.hash01(seed + 3)))
+                let dx: CGFloat = (seed % 2 == 0 ? 1 : -1) * 140
+                let dy: CGFloat = 85
+                let head = CGPoint(x: startX + dx * p, y: startY + dy * p)
+                let tailP = max(0, p - 0.18)
+                let tail = CGPoint(x: startX + dx * tailP, y: startY + dy * tailP)
+                let fade = sin(Double(p) * Double.pi) * 0.42
+                var streak = Path()
+                streak.move(to: tail)
+                streak.addLine(to: head)
+                context.stroke(streak, with: .color(OrbitPalette.starlight.opacity(fade)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+            }
+        }
+
         // 3. Constellation Filaments & Animated Completed Connections (culled)
         for filament in graph.filaments {
             let a = graph.nodes[filament.fromIndex]
@@ -675,10 +701,10 @@ struct GridView: View {
                 OrbitDraw.luminousStroke(
                     &context,
                     path: line,
-                    color: filament.accent.opacity(0.72 * alphaScale),
-                    lineWidth: max(1.2, 1.5 * min(1.3, zoom)),
-                    glowWidth: 6.5,
-                    glowOpacity: 0.18 * alphaScale
+                    color: OrbitPalette.solarAmber.opacity(0.78 * alphaScale),
+                    lineWidth: max(1.3, 1.65 * min(1.3, zoom)),
+                    glowWidth: 8.0,
+                    glowOpacity: 0.24 * alphaScale
                 )
                 // Traveling light pulse along completed constellation filament
                 if !reduced {

@@ -352,6 +352,65 @@ final class HapticEngine {
         }
     }
 
+    /// Playful double-tap recoil haptic when tapping a sensor-only puzzle canvas.
+    func playTapRecoil() {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+        let pulses: [(Double, Float, Float)] = [
+            (0.00, 0.42, 0.35),
+            (0.062, 0.30, 0.28)
+        ]
+        let events = pulses.map { time, intensity, sharpness in
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                ],
+                relativeTime: time
+            )
+        }
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
+    }
+
+    /// Crisp ascending lock-in tick when a partial light ignites on a multi-light puzzle.
+    func playLightLock(index: Int) {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+        let step = min(3, max(0, index))
+        let intensity: Float = 0.62 + Float(step) * 0.11
+        let sharpness: Float = 0.55 + Float(step) * 0.12
+        let events = [
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                ],
+                relativeTime: 0
+            ),
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: min(1.0, intensity + 0.15)),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: min(1.0, sharpness + 0.15))
+                ],
+                relativeTime: 0.055
+            )
+        ]
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
+    }
+
     func stopContinuous() {
         if isContinuousPlaying {
             try? continuousPlayer?.stop(atTime: CHHapticTimeImmediate)

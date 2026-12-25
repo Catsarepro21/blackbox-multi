@@ -22,6 +22,8 @@ final class PuzzleEngine {
     var isSolved: Bool = false
     var isOccluded: Bool = false
     var solvedIDs: Set<String> = []
+    var hintLedger: HintSparkleLedger = HintSparkleLedger()
+    private static let hintLedgerKey = "orbit.hint.sparkles.v1" 
     var isOnboarded: Bool = false
     var hasShownExitHint: Bool = false
 
@@ -423,6 +425,50 @@ final class PuzzleEngine {
         hapticEngine.playLockedThud()
     }
 
+    func playTapRecoil() {
+        hapticEngine.playTapRecoil()
+        playTone(.tapRecoil)
+    }
+
+    func playLightLock(index: Int) {
+        hapticEngine.playLightLock(index: index)
+        playTone(.lightLock(index: index))
+    }
+
+    func playConstellationChord() {
+        hapticEngine.playCrownBurst()
+        if startHardwareLoop, !isSimulatorOverrideEnabled,
+           userDefaults.object(forKey: "orbit.sound") as? Bool != false {
+            tone.play(cue: .constellationCrown)
+        }
+    }
+
+    @discardableResult
+    func unlockHint(_ tier: HintTier, for puzzleID: String) -> HintUnlockResult {
+        let result = hintLedger.unlock(tier, for: puzzleID)
+        if case .spentSparkles = result {
+            persistHintLedger()
+            hapticEngine.playLightLock(index: tier.rawValue - 1)
+        } else if case .freeFallbackHold = result {
+            persistHintLedger()
+            hapticEngine.playStageTick()
+        }
+        return result
+    }
+
+    private func loadHintLedger() {
+        if let data = userDefaults.data(forKey: Self.hintLedgerKey),
+           let decoded = try? JSONDecoder().decode(HintSparkleLedger.self, from: data) {
+            hintLedger = decoded
+        }
+    }
+
+    private func persistHintLedger() {
+        if let data = try? JSONEncoder().encode(hintLedger) {
+            userDefaults.set(data, forKey: Self.hintLedgerKey)
+        }
+    }
+
     // MARK: - Onboarding & Exit Hint
 
     func beginFirstLight(replay: Bool = false) {
@@ -750,9 +796,20 @@ final class PuzzleEngine {
             if puzzle.id == "silhouette" { skyMemory.finishedRoute = true }
             if puzzle.id == "keyhole" && skyMemory.seekingSeal { skyMemory.foundSeal = true }
             let isNewSolve = solvedIDs.insert(puzzle.id).inserted
-            if isNewSolve { solveStreak += 1 }
+            if isNewSolve {
+                solveStreak += 1
+                hintLedger.awardStarSolve(puzzle.id)
+            }
             persistSolvedIDs()
             let crown = isNewSolve && completedConstellation(containing: puzzle)
+            if crown {
+                let ids = Orbit.levels(puzzle.mode == .coop).map(\.id)
+                if let idx = ids.firstIndex(of: puzzle.id) {
+                    let key = "\(puzzle.mode.rawValue)-\(idx / 3)"
+                    hintLedger.awardConstellationCrown(key)
+                }
+            }
+            if isNewSolve { persistHintLedger() }
             finishCapture(completedCrown: crown)
             if crown {
                 hapticEngine.playCrownBurst()

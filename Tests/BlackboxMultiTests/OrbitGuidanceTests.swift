@@ -123,4 +123,158 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertTrue(OutsideRun.flipWindow.contains(2.5))
         XCTAssertTrue(OutsideRun.flipWindow.contains(4.5))
     }
+
+    func testMultiLightProgressBitmaskAndEvents() {
+        var progress = MultiLightProgress(totalLights: 3)
+        XCTAssertEqual(progress.litCount, 0)
+        XCTAssertFalse(progress.isAllSolved)
+
+        let e1 = progress.apply(mask: 0b010, liveCloseness: [0.2, 1.0, 0.0])
+        XCTAssertEqual(e1, .partialIgnited(indices: [1], litCount: 1))
+        XCTAssertTrue(progress.isLit(1))
+
+        // Monotonic: clearing bit 1 in incoming mask does NOT unlight it
+        let e2 = progress.apply(mask: 0b001, liveCloseness: [1.0, 0.0, 0.4])
+        XCTAssertEqual(e2, .partialIgnited(indices: [0], litCount: 2))
+        XCTAssertTrue(progress.isLit(0))
+        XCTAssertTrue(progress.isLit(1))
+
+        let e3 = progress.apply(mask: 0b100, liveCloseness: [1.0, 1.0, 1.0])
+        XCTAssertEqual(e3, .allSolved(totalLights: 3))
+        XCTAssertTrue(progress.isAllSolved)
+    }
+
+    func testHintSparkleLedgerEconomyAndZeroPaywallFallback() {
+        var ledger = HintSparkleLedger()
+        XCTAssertEqual(ledger.sparkles, 3)
+
+        // Progressive lock: cannot jump straight to solution
+        XCTAssertEqual(ledger.unlock(.solution, for: "plumb-triad"), .lockedByPrerequisite(.nudge))
+
+        // Unlock whisper (1), nudge (1), solution (2 -> only 1 left so free fallback!)
+        XCTAssertEqual(ledger.unlock(.whisper, for: "plumb-triad"), .spentSparkles(1))
+        XCTAssertEqual(ledger.sparkles, 2)
+        XCTAssertEqual(ledger.unlock(.nudge, for: "plumb-triad"), .spentSparkles(1))
+        XCTAssertEqual(ledger.sparkles, 1)
+        XCTAssertEqual(ledger.unlock(.solution, for: "plumb-triad"), .freeFallbackHold)
+        XCTAssertEqual(ledger.sparkles, 1)
+        XCTAssertTrue(ledger.isUnlocked(.solution, for: "plumb-triad"))
+
+        // Idempotent star & crown rewards
+        XCTAssertEqual(ledger.awardStarSolve("plumb-triad"), 1)
+        XCTAssertEqual(ledger.awardStarSolve("plumb-triad"), 0)
+        XCTAssertEqual(ledger.awardConstellationCrown("solo-1"), 2)
+        XCTAssertEqual(ledger.awardConstellationCrown("solo-1"), 0)
+        XCTAssertEqual(ledger.sparkles, 4)
+    }
+
+    @MainActor
+    func testExpandedOrbitToneCuesAreValidWAV() {
+        let cues: [OrbitTone.Cue] = [
+            .tapRecoil, .lightLock(index: 0), .lightLock(index: 3),
+            .puzzleEnter, .puzzleExit, .constellationCrown
+        ]
+        for cue in cues {
+            let wav = OrbitTone.wave(cue: cue)
+            XCTAssertGreaterThan(wav.count, 44)
+            XCTAssertEqual(String(data: wav.prefix(4), encoding: .ascii), "RIFF")
+        }
+        // Preserve legacy stage wave exact byte size
+        XCTAssertEqual(OrbitTone.wave(stage: 0).count, 17_684)
+    }
+
+    func testBlackboxSoloMultiLightPuzzlesSolveCleanly() {
+        // 1. Plumb Triad (flat, sideways, inverted)
+        var s = PuzzleSessionState(stageCount: 3)
+        for p in [TelemetryPacket(roll: 0, gravityZ: -0.95),
+                  TelemetryPacket(roll: 1.3, gravityZ: 0.0),
+                  TelemetryPacket(roll: 0, gravityZ: 0.90)] {
+            for _ in 0..<5 { _ = BlackboxPuzzle.plumbTriad.step(alpha: p, beta: p, uwb: .empty, deltaTime: 0.12, state: &s) }
+        }
+        XCTAssertEqual(s.stage, 3)
+
+        // 2. Four Winds (4 cardinal yaw headings)
+        var s2 = PuzzleSessionState(stageCount: 4)
+        for yaw in [0.0, Double.pi * 0.5, Double.pi, Double.pi * 1.5] {
+            let p = TelemetryPacket(yaw: yaw)
+            for _ in 0..<5 { _ = BlackboxPuzzle.fourWinds.step(alpha: p, beta: p, uwb: .empty, deltaTime: 0.12, state: &s2) }
+        }
+        XCTAssertEqual(s2.stage, 4)
+
+        // 3. Three Voices (mute, max, mid)
+        var s3 = PuzzleSessionState(stageCount: 3)
+        for vol in [Float(0.0), Float(1.0), Float(0.5)] {
+            let p = TelemetryPacket(outputVolume: vol)
+            for _ in 0..<4 { _ = BlackboxPuzzle.threeVoices.step(alpha: p, beta: p, uwb: .empty, deltaTime: 0.12, state: &s3) }
+        }
+        XCTAssertEqual(s3.stage, 3)
+
+        // 4. Solstice (dark, bright, mid)
+        var s4 = PuzzleSessionState(stageCount: 3)
+        for br in [Float(0.02), Float(0.98), Float(0.5)] {
+            let p = TelemetryPacket(screenBrightness: br)
+            for _ in 0..<4 { _ = BlackboxPuzzle.solstice.step(alpha: p, beta: p, uwb: .empty, deltaTime: 0.12, state: &s4) }
+        }
+        XCTAssertEqual(s4.stage, 3)
+
+        // 5. Hush & Roar (whisper, roar, silence)
+        var s5 = PuzzleSessionState(stageCount: 3)
+        for _ in 0..<6 { _ = BlackboxPuzzle.hushAndRoar.step(alpha: TelemetryPacket(micDecibels: -32), beta: TelemetryPacket(), uwb: .empty, deltaTime: 0.12, state: &s5) }
+        _ = BlackboxPuzzle.hushAndRoar.step(alpha: TelemetryPacket(micDecibels: -10), beta: TelemetryPacket(), uwb: .empty, deltaTime: 0.12, state: &s5)
+        for _ in 0..<15 { _ = BlackboxPuzzle.hushAndRoar.step(alpha: TelemetryPacket(micDecibels: -55), beta: TelemetryPacket(), uwb: .empty, deltaTime: 0.12, state: &s5) }
+        XCTAssertEqual(s5.stage, 3)
+
+        // 6. Thermal Lift (stillness, shake, skyward)
+        var s6 = PuzzleSessionState(stageCount: 3)
+        for _ in 0..<10 { _ = BlackboxPuzzle.thermalLift.step(alpha: TelemetryPacket(userAccelerationMagnitude: 0.01), beta: TelemetryPacket(), uwb: .empty, deltaTime: 0.12, state: &s6) }
+        _ = BlackboxPuzzle.thermalLift.step(alpha: TelemetryPacket(userAccelerationMagnitude: 1.4), beta: TelemetryPacket(), uwb: .empty, deltaTime: 0.12, state: &s6)
+        for _ in 0..<5 { _ = BlackboxPuzzle.thermalLift.step(alpha: TelemetryPacket(pitch: 1.2), beta: TelemetryPacket(), uwb: .empty, deltaTime: 0.12, state: &s6) }
+        XCTAssertEqual(s6.stage, 3)
+    }
+
+    func testBlackboxCoopMultiLightPuzzlesSolveCleanly() {
+        // 7. Pass the Light (A -> B, B -> A, 50/50 flat)
+        var s = PuzzleSessionState(stageCount: 3)
+        for _ in 0..<20 {
+            _ = BlackboxPuzzle.passTheLight.step(alpha: TelemetryPacket(roll: 0.8), beta: TelemetryPacket(roll: -0.5), uwb: .empty, deltaTime: 0.12, state: &s)
+        }
+        XCTAssertEqual(s.stage, 1)
+        for _ in 0..<20 {
+            _ = BlackboxPuzzle.passTheLight.step(alpha: TelemetryPacket(roll: 0.5), beta: TelemetryPacket(roll: -0.8), uwb: .empty, deltaTime: 0.12, state: &s)
+        }
+        XCTAssertEqual(s.stage, 2)
+        // Pour half way to ~0.50, then hold flat
+        for _ in 0..<8 {
+            _ = BlackboxPuzzle.passTheLight.step(alpha: TelemetryPacket(roll: 0.8), beta: TelemetryPacket(roll: -0.5), uwb: .empty, deltaTime: 0.12, state: &s)
+        }
+        var res = PuzzleEvaluation.unmet
+        for _ in 0..<10 {
+            res = BlackboxPuzzle.passTheLight.step(alpha: TelemetryPacket(roll: 0.0), beta: TelemetryPacket(roll: 0.0), uwb: .empty, deltaTime: 0.12, state: &s)
+        }
+        XCTAssertTrue(res.isConditionMet)
+
+        // 8. Opposite Worlds (cross-wired volume across 3 rounds)
+        var s2 = PuzzleSessionState(stageCount: 3)
+        for (volA, volB) in [(Float(0.75), Float(0.25)), (Float(0.31), Float(0.81)), (Float(0.81), Float(0.44))] {
+            for _ in 0..<8 {
+                res = BlackboxPuzzle.oppositeWorlds.step(alpha: TelemetryPacket(outputVolume: volA), beta: TelemetryPacket(outputVolume: volB), uwb: .empty, deltaTime: 0.12, state: &s2)
+            }
+        }
+        XCTAssertTrue(res.isConditionMet)
+
+        // 9. Ghost Flip (knock -> blind face-down -> sync reveal)
+        var s3 = PuzzleSessionState(stageCount: 3)
+        _ = BlackboxPuzzle.ghostFlip.step(alpha: TelemetryPacket(userAccelerationMagnitude: 0.5, gravityZ: -0.9),
+                                          beta: TelemetryPacket(userAccelerationMagnitude: 0.5, gravityZ: -0.9),
+                                          uwb: .empty, deltaTime: 0.12, state: &s3)
+        XCTAssertEqual(s3.stage, 1)
+        for _ in 0..<12 {
+            _ = BlackboxPuzzle.ghostFlip.step(alpha: TelemetryPacket(gravityZ: 0.9), beta: TelemetryPacket(gravityZ: 0.9), uwb: .empty, deltaTime: 0.12, state: &s3)
+        }
+        XCTAssertEqual(s3.stage, 2)
+        for _ in 0..<3 {
+            res = BlackboxPuzzle.ghostFlip.step(alpha: TelemetryPacket(gravityZ: -0.9), beta: TelemetryPacket(gravityZ: -0.9), uwb: .empty, deltaTime: 0.12, state: &s3)
+        }
+        XCTAssertTrue(res.isConditionMet)
+    }
 }

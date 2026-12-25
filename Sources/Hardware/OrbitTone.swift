@@ -2,11 +2,16 @@ import AVFoundation
 
 @MainActor
 final class OrbitTone {
-    enum Cue: Equatable {
+    enum Cue: Equatable, Sendable {
         case stage(Int)
         case solve(streak: Int, crown: Bool)
         case nudge
         case tap
+        case tapRecoil
+        case lightLock(index: Int)
+        case puzzleEnter
+        case puzzleExit
+        case constellationCrown
     }
 
     private var player: AVAudioPlayer?
@@ -32,6 +37,11 @@ final class OrbitTone {
         case .solve(_, let crown): durationMs = crown ? 960 : 720
         case .nudge: durationMs = 280
         case .tap: durationMs = 150
+        case .tapRecoil: durationMs = 220
+        case .lightLock: durationMs = 520
+        case .puzzleEnter: durationMs = 460
+        case .puzzleExit: durationMs = 340
+        case .constellationCrown: durationMs = 1200
         }
         play(data: Self.wave(cue: cue), durationMs: durationMs)
     }
@@ -80,6 +90,11 @@ final class OrbitTone {
         case .solve(_, let crown): duration = crown ? 0.85 : 0.62
         case .nudge: duration = 0.22
         case .tap: duration = 0.10
+        case .tapRecoil: duration = 0.16
+        case .lightLock: duration = 0.44
+        case .puzzleEnter: duration = 0.38
+        case .puzzleExit: duration = 0.28
+        case .constellationCrown: duration = 1.05
         }
 
         let count = Int(Double(rate) * duration)
@@ -123,6 +138,51 @@ final class OrbitTone {
                 let freq = 523.25 // C5 soft spectral click
                 let env = min(1.0, t * 240.0) * exp(-32.0 * t) * tailFade
                 sample = 1200.0 * env * sin(2.0 * Double.pi * freq * t)
+
+            case .tapRecoil:
+                // Playful woody marimba double-tap (D4 -> C4) for "no touching" sensor recoil
+                let env1 = min(1.0, t * 260.0) * exp(-28.0 * t)
+                let p1 = 2.0 * Double.pi * 293.6648 * t
+                var mix = 1650.0 * env1 * (sin(p1) + 0.28 * sin(3.98 * p1) + 0.08 * sin(9.2 * p1))
+                if t >= 0.062 {
+                    let t2 = t - 0.062
+                    let env2 = min(1.0, t2 * 260.0) * exp(-26.0 * t2) * tailFade
+                    let p2 = 2.0 * Double.pi * 261.6256 * t2
+                    mix += 1450.0 * env2 * (sin(p2) + 0.25 * sin(3.98 * p2))
+                }
+                sample = mix
+
+            case .lightLock(let index):
+                // Ascending C-major bell chime (C5 -> E5 -> G5 -> B5) per partial light lock-in
+                let notes = [523.2511, 659.2551, 783.9909, 987.7666]
+                let f = notes[max(0, index) % notes.count]
+                let env = min(1.0, t * 140.0) * exp(-6.8 * t) * tailFade
+                let mod = 0.65 * exp(-18.0 * t) * sin(2.0 * Double.pi * (f * 2.0) * t)
+                sample = 2350.0 * env * (sin(2.0 * Double.pi * f * t + mod) + 0.25 * sin(2.0 * Double.pi * (f * 1.5) * t))
+
+            case .puzzleEnter:
+                let f = 261.6256 + (523.2511 - 261.6256) * min(1.0, t / 0.28)
+                let env = min(1.0, t * 45.0) * exp(-5.8 * t) * tailFade
+                sample = 1550.0 * env * (sin(2.0 * Double.pi * f * t) + 0.28 * sin(2.0 * Double.pi * 783.9909 * t))
+
+            case .puzzleExit:
+                let f = 523.2511 - (523.2511 - 261.6256) * min(1.0, t / 0.24)
+                let env = min(1.0, t * 55.0) * exp(-8.5 * t) * tailFade
+                sample = 1250.0 * env * sin(2.0 * Double.pi * f * t)
+
+            case .constellationCrown:
+                // Warm Cmaj9 staggered bell arpeggio
+                let chord = [523.2511, 659.2551, 783.9909, 987.7666, 1174.6591]
+                var mix = 0.0
+                for (n, f) in chord.enumerated() {
+                    let onset = Double(n) * 0.075
+                    if t >= onset {
+                        let tn = t - onset
+                        let env = min(1.0, tn * 90.0) * exp(-3.6 * tn) * tailFade
+                        mix += 1150.0 * env * (sin(2.0 * Double.pi * f * tn) + 0.22 * sin(2.0 * Double.pi * (f * 2.0) * tn))
+                    }
+                }
+                sample = mix
             }
 
             let clamped = max(-32000.0, min(32000.0, sample))
