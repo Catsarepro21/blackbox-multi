@@ -79,7 +79,7 @@ struct OutsidePuzzle: CoopPuzzle {
         .init(id:"return-path", mode:.solo, glyph:"arrow.uturn.backward", alpha:[], beta:[], action:"arrow.left",
               clue:"Go back to the map, visit any other solo star, then retrace your steps to this one without a detour.", stageCount:1),
         .init(id:"solo-stillness", mode:.solo, glyph:"moon.zzz", alpha:.motion, beta:[], action:"hand.raised",
-              clue:"Tap the feather to wake it. Set the phone face up and leave it alone for eight seconds. Any further touch or jolt restarts the wait.", stageCount:1),
+              clue:"Tap the feather to wake it. Set the phone face up and leave it alone for five seconds. Any further touch or jolt restarts the wait.", stageCount:1),
         .init(id:"hourglass", mode:.solo, glyph:"hourglass", alpha:.motion, beta:[], action:"clock",
               clue:"Invert the phone so its top edge points down. Turn it upright again after three seconds, before the fourth second ends.", stageCount:1),
         .init(id:"dimmer-sweep", mode:.solo, glyph:"sun.min", alpha:[], beta:[], action:"circle.lefthalf.filled",

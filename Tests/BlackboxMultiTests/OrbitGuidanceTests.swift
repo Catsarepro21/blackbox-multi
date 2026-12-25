@@ -111,4 +111,16 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertEqual(OrbitWelcomeFlow.pinchProgress(magnification: 1.0), 0, accuracy: 0.001)
         XCTAssertEqual(OrbitWelcomeFlow.pinchProgress(magnification: 0.72), 1.0, accuracy: 0.001)
     }
+
+    @MainActor func testEarlySoloCurveAndHintNudge() {
+        XCTAssertEqual(Array(Orbit.soloOrder.prefix(3)), ["keyhole", "pendulum", "firefly"])
+        XCTAssertEqual(
+            OrbitHintNudge.firstSentence(from: "The firefly flees direct taps. Hold a finger on the empty sky."),
+            "The firefly flees direct taps."
+        )
+        XCTAssertNil(OrbitHintNudge.firstSentence(from: "Single sentence clue."))
+        XCTAssertLessThanOrEqual(OutsideRun.swingEdge, 0.70)
+        XCTAssertTrue(OutsideRun.flipWindow.contains(2.5))
+        XCTAssertTrue(OutsideRun.flipWindow.contains(4.5))
+    }
 }

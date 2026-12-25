@@ -77,6 +77,13 @@ struct LevelScreen: View {
                             isInterrupted: engine.waitingForPeer,
                             partnerActive: engine.remoteTelemetry.userAccelerationMagnitude > 0.15
                         )
+                    } else if !engine.usesCoverGuide && !showCompletion && puzzle.id != FirstLight.id {
+                        Text(puzzle.levelTitle.uppercased())
+                            .font(.caption2.weight(.semibold))
+                            .tracking(2.2)
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.46))
+                            .lineLimit(1)
+                            .accessibilityHidden(true)
                     }
 
                     Spacer()
@@ -247,6 +254,11 @@ struct LevelScreen: View {
         }
         .onChange(of: scheme, initial: true) { _, _ in sampleAppearance() }
         .onChange(of: type) { _, _ in sampleAppearance() }
+        .onChange(of: engine.outside.wrong) { wasWrong, isWrong in
+            if isWrong && !wasWrong && !showCompletion {
+                engine.triggerLockedFeedback()
+            }
+        }
         .overlay {
             if showHint {
                 ClueOverlayView(
@@ -411,6 +423,18 @@ private struct ClueOverlayView: View {
                         .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
 
+                if !revealed, let nudge = OrbitHintNudge.firstSentence(from: solution) {
+                    Text(nudge)
+                        .font(.subheadline)
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.84))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(14)
+                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 0.75))
+                }
+
                 if revealed {
                     Text(solution)
                         .font(.subheadline)
@@ -453,5 +477,18 @@ private struct ClueOverlayView: View {
             .shadow(color: tint.opacity(0.18), radius: 24)
             .padding(.horizontal, 26)
         }
+    }
+}
+
+enum OrbitHintNudge {
+    /// Extracts a non-spoiling opening nudge when a clue contains multiple sentences.
+    static func firstSentence(from clue: String) -> String? {
+        let trimmed = clue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let dot = trimmed.firstIndex(of: ".") else { return nil }
+        let after = trimmed.index(after: dot)
+        guard after < trimmed.endIndex else { return nil }
+        let remainder = trimmed[after...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !remainder.isEmpty else { return nil }
+        return String(trimmed[...dot])
     }
 }

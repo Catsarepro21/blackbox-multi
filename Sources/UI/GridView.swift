@@ -5,30 +5,33 @@ enum Orbit {
     static let void = OrbitPalette.oledBlack
     static let hues = OrbitPalette.ordered
 
-    // Each group introduces one input before combining it with others.
+    // Curated Blackbox-style wonder curve: immediate tactile & motion wins first,
+    // then iOS controls, sound/power, and clever fourth-wall meta puzzles later.
     static let soloOrder = [
-        "kite", "keyhole", "paper-plane",
-        "dispatch", "looking-glass", "dormancy",
-        "sundial", "blackout", "solo-contrast",
-        "incline", "port", "keystone",
-        "negative", "spectrum", "afterimage",
-        "switch-phase", "switch-hush", "switch-horizon",
-        "pendulum", "coin-flip", "gravity-well",
+        "keyhole", "pendulum", "firefly",
+        "covert-ops", "kinetic-jolt", "hourglass",
+        "umbra", "counterclock", "solo-stillness",
+        "switch-phase", "coin-flip", "buried-light",
+        "kite", "seesaw-key", "heartbeat",
+        "pinhole", "split-eclipse", "sundial",
+        "paper-plane", "port", "gravity-well",
+        "incline", "keystone", "blackout",
+        "solo-contrast", "dormancy", "dispatch",
+        "looking-glass", "negative", "spectrum",
+        "afterimage", "switch-hush", "switch-horizon",
         "rudder", "return-path", "sunprint",
-        "eclipse", "solo-stillness", "heartbeat",
-        "hourglass", "firefly", "exposure",
-        "dimmer-sweep", "volume-ladder", "switch-twilight",
-        "fold", "lantern", "umbra",
-        "switch-reserve", "reserve", "power-cycle",
-        "shutter", "kinetic-jolt", "covert-ops",
-        "breath", "ventriloquist", "thunderhead",
-        "switch-scale", "whisper-shout", "echo-clap",
-        "ratchet", "seesaw-key", "silhouette",
-        "compass-rose", "horizon-spin", "metronome",
-        "solo-polarity", "north-star", "flux-sweep",
-        "umbilical", "snowglobe", "pinhole",
-        "anchor", "staircase", "morse-dash"
-    ] + OutsidePuzzle.discoveries.map(\.id)
+        "eclipse", "exposure", "dimmer-sweep",
+        "volume-ladder", "switch-twilight", "fold",
+        "lantern", "switch-reserve", "reserve",
+        "power-cycle", "shutter", "breath",
+        "ventriloquist", "thunderhead", "switch-scale",
+        "whisper-shout", "echo-clap", "ratchet",
+        "silhouette", "compass-rose", "horizon-spin",
+        "metronome", "solo-polarity", "north-star",
+        "flux-sweep", "umbilical", "snowglobe",
+        "anchor", "staircase", "morse-dash",
+        "breathing-room", "lost-property", "silk-road"
+    ]
 
     static let duoOrder = [
         "twins", "bookends", "waltz",
@@ -392,7 +395,7 @@ struct GridView: View {
                     .accessibilityHidden(true)
                 }
 
-                if engine.welcomeStar && !duo, let star = graph.nodes.first(where: { $0.id == "paper-plane" }) {
+                if engine.welcomeStar && !duo, let star = graph.nodes.first(where: { $0.id == "pendulum" }) {
                     FirstStarBeacon()
                         .position(worldToScreen(star.position,viewport:viewport,zoom:effectiveZoom))
                         .allowsHitTesting(false)

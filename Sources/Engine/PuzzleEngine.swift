@@ -543,7 +543,7 @@ final class PuzzleEngine {
         needsMicrophone = false
         if activePuzzleID == "power-cycle" && !outside.closeTapped { skyMemory.exits = 0 }
         if isOpening {
-            welcomeStar = isSolved && !solvedIDs.contains("paper-plane")
+            welcomeStar = isSolved && !solvedIDs.contains("pendulum")
             isOpening = false
         }
         let previousMode = activePuzzle?.mode
