@@ -213,12 +213,12 @@ extension OutsideTests {
     }
 
     func testHourglassOnlySignalsDuringReturnWindow() {
-        for wait in [2.2,2.7,3.3,4.1,4.6] {
+        for wait in [2.1,2.7,3.3,4.1,4.9] {
             var run = OutsideRun()
             run.advance("hourglass",T(pitch:-1.25),dt:0.05)
             run.advance("hourglass",T(pitch:-1.25),dt:wait)
             let ready = run.aligned("hourglass")
-            XCTAssertEqual(ready,(2.65...4.25).contains(wait))
+            XCTAssertEqual(ready,OutsideRun.flipWindow.contains(wait))
             run.advance("hourglass",T(pitch:1.25),dt:0)
             XCTAssertEqual(run.done,ready)
             XCTAssertFalse(run.aligned("hourglass"))

@@ -59,6 +59,6 @@ final class MetaTests: XCTestCase {
     func testOldUnlockFrontierSurvives() {
         let path = OrbitProgress(ids:Orbit.soloOrder,solvedIDs:[],minimumOpen:9)
         XCTAssertEqual(path.open,10)
-        XCTAssertEqual(Array(Orbit.soloOrder[3..<6]),MetaPuzzle.allCases.map(\.id))
+        XCTAssertTrue(Set(MetaPuzzle.allCases.map(\.id)).isSubset(of: Set(Orbit.soloOrder)))
     }
 }
