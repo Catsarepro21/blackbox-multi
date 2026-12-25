@@ -93,6 +93,7 @@ struct DiscoveryInput {
     }
 
     func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
+        if let bb = puzzle as? BlackboxPuzzle { return blackbox(bb) }
         if let outside = puzzle as? OutsidePuzzle {
             let icon = UIImage(systemName:outside.glyph) == nil ? "sparkle" : outside.glyph
             return [Cue(icon, outside.action, state.phase, 1...1)]
@@ -252,6 +253,32 @@ struct DiscoveryInput {
             if stage >= 2 { cues.append(motion(0...0.07)) }
             return cues
         case .crescendo: return [mic(stage == 0 ? -65 ... -40 : stage == 1 ? -34 ... -18 : -18...0)]
+        }
+    }
+
+    private func blackbox(_ p: BlackboxPuzzle) -> [Cue] {
+        switch p {
+        case .plumbTriad:
+            return stage == 0 ? [face(true)] : stage == 1 ? [roll(1.1...1.65)] : [face(false)]
+        case .fourWinds:
+            let quarter = Double(min(3, stage)) * .pi / 2
+            return [rotation(a.yaw, quarter)]
+        case .threeVoices:
+            return [volume(stage == 0 ? 0...0.05 : stage == 1 ? 0.94...1 : 0.38...0.62)]
+        case .solstice:
+            return [light(stage == 0 ? 0...0.08 : stage == 1 ? 0.92...1 : 0.40...0.60)]
+        case .hushAndRoar:
+            return [mic(stage == 0 ? -42 ... -24 : stage == 1 ? -18...0 : -65 ... -46)]
+        case .thermalLift:
+            return stage == 0 ? [motion(0...0.045)] : stage == 1 ? [motion(1.15...1.3)] : [pitch(0.95...1.6)]
+        case .passTheLight:
+            return stage >= 2 ? [roll(-0.22...0.22)] : [roll(first ? 0.38...1.65 : -1.65 ... -0.38)]
+        case .oppositeWorlds:
+            return [volume(stage == 0 ? (first ? 0.66...0.84 : 0.16...0.34)
+                         : stage == 1 ? (first ? 0.22...0.40 : 0.72...0.90)
+                         : (first ? 0.73...0.89 : 0.36...0.52))]
+        case .ghostFlip:
+            return stage == 0 ? [face(true), motion(0.35...1.3)] : stage == 1 ? [face(false)] : [face(true)]
         }
     }
 }
