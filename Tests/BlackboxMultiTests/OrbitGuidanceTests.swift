@@ -293,7 +293,7 @@ final class OrbitGuidanceTests: XCTestCase {
             var res = PuzzleEvaluation(isConditionMet: false, closeness: 0)
             for (pkt, count) in steps {
                 for _ in 0..<count {
-                    res = p.step(alpha: pkt, beta: .empty, uwb: .empty, deltaTime: 0.12, state: &s)
+                    res = p.step(alpha: pkt, beta: TelemetryPacket(), uwb: .empty, deltaTime: 0.12, state: &s)
                 }
             }
             return res
@@ -339,7 +339,7 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertTrue(runSolo(.powerTriad, [
             (TelemetryPacket(isLowPowerMode: true), 2),
             (TelemetryPacket(isLowPowerMode: false), 2),
-            (TelemetryPacket(isLowPowerMode: false, isCharging: true), 2),
+            (TelemetryPacket(isCharging: true, isLowPowerMode: false), 2),
         ]).isConditionMet)
 
         XCTAssertTrue(runSolo(.decibelLadder, [
@@ -389,7 +389,7 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertTrue(runSolo(.silentEclipse, [
             (TelemetryPacket(screenBrightness: 0.05), 3),
             (TelemetryPacket(outputVolume: 0.0), 3),
-            (TelemetryPacket(screenBrightness: 0.05, outputVolume: 0.0, isProximityCovered: true), 4),
+            (TelemetryPacket(isProximityCovered: true, screenBrightness: 0.05, outputVolume: 0.0), 4),
         ]).isConditionMet)
 
         XCTAssertTrue(runSolo(.elevatorShaft, [
@@ -447,7 +447,7 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertTrue(runCoop(.blindVolume, [
             (TelemetryPacket(isProximityCovered: true), TelemetryPacket(outputVolume: 0.02), 4),
             (TelemetryPacket(outputVolume: 0.95), TelemetryPacket(isProximityCovered: true), 4),
-            (TelemetryPacket(outputVolume: 0.5, isProximityCovered: false), TelemetryPacket(outputVolume: 0.52, isProximityCovered: false), 4),
+            (TelemetryPacket(isProximityCovered: false, outputVolume: 0.5), TelemetryPacket(isProximityCovered: false, outputVolume: 0.52), 4),
         ]).isConditionMet)
     }
 }
