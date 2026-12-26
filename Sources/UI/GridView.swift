@@ -8,10 +8,10 @@ enum Orbit {
     // Curated Blackbox-style wonder curve: immediate tactile & motion wins first,
     // then iOS controls, sound/power, and clever fourth-wall meta puzzles later.
     static let soloOrder = [
-        "keyhole", "pendulum", "firefly",
-        "plumb-triad", "four-winds", "thermal-lift",
+        "keyhole", "plumb-triad", "three-voices",
+        "solstice", "four-winds", "thermal-lift",
+        "hush-and-roar", "pendulum", "firefly",
         "covert-ops", "kinetic-jolt", "hourglass",
-        "three-voices", "solstice", "hush-and-roar",
         "umbra", "counterclock", "solo-stillness",
         "switch-phase", "coin-flip", "buried-light",
         "kite", "seesaw-key", "heartbeat",

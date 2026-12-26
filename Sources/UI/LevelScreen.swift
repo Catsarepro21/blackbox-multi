@@ -109,7 +109,7 @@ struct LevelScreen: View {
                         Text(puzzle.levelTitle.uppercased())
                             .font(.caption2.weight(.semibold))
                             .tracking(2.2)
-                            .foregroundStyle(OrbitPalette.starlight.opacity(0.46))
+                            .foregroundStyle(engine.closeness > 0.12 ? tint.opacity(0.90) : OrbitPalette.starlight.opacity(0.56))
                             .lineLimit(1)
                             .accessibilityHidden(true)
                     }
@@ -118,15 +118,10 @@ struct LevelScreen: View {
 
                     Button {
                         if puzzle.id == "lost-property" { engine.outside.seen = true }
-                        if guided || puzzle.id == "lost-property" {
-                            revealSolution = false
-                            withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.86)) {
-                                showHint = true
-                            }
-                        } else {
-                            withAnimation(reduced ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
-                                guided = true
-                            }
+                        guided = true
+                        revealSolution = false
+                        withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.86)) {
+                            showHint = true
                         }
                     } label: {
                         Image(systemName: guided ? "questionmark.circle.fill" : (tier == 3 && !engine.isSolved ? "sparkle" : "questionmark.circle"))
@@ -267,7 +262,22 @@ struct LevelScreen: View {
                     }
 
                     if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil &&
-                        (guided || puzzle.id != FirstLight.id) && (tier > 0 || (autoCues && seconds >= 8)) {
+                        puzzle.id != FirstLight.id && engine.closeness < 0.45 && seconds < 7 {
+                        Text(whisperText)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.76))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(Color.black.opacity(0.55), in: Capsule())
+                            .overlay(Capsule().stroke(tint.opacity(0.24), lineWidth: 0.75))
+                            .padding(.horizontal, 24)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                    }
+
+                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil &&
+                        (guided || puzzle.id != FirstLight.id) && (tier > 0 || (autoCues && seconds >= 4)) {
                         DiscoveryStrip(cues: engine.cues(for: puzzle), tint: tint, tier: tier, reduced: reduced)
                     }
 
