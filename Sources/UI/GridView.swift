@@ -32,7 +32,12 @@ enum Orbit {
         "metronome", "solo-polarity", "north-star",
         "flux-sweep", "umbilical", "snowglobe",
         "anchor", "staircase", "morse-dash",
-        "breathing-room", "lost-property", "silk-road"
+        "breathing-room", "lost-property", "silk-road",
+        "level-spirit", "pendulum-arc", "freefall-catch",
+        "twilight-dial", "power-triad", "decibel-ladder",
+        "blink-code", "shadow-hold", "lodestone",
+        "shutter-trio", "hide-and-seek", "silent-eclipse",
+        "elevator-shaft", "heartbeat-tap", "north-pole"
     ]
 
     static let duoOrder = [
@@ -50,7 +55,9 @@ enum Orbit {
         "silent-march", "prism-lock", "equilibrium",
         "capacitor", "earthquake", "umbrellas",
         "relay", "elevator", "magnetic-bridge",
-        "tether", "accord", "orbit"
+        "tether", "accord", "orbit",
+        "mirror-tilt", "brightness-seesaw", "duet-whisper",
+        "power-relay", "back-to-back", "blind-volume"
     ]
 
     private static func sortedLevels(_ list: [any CoopPuzzle], _ order: [String]) -> [any CoopPuzzle] {

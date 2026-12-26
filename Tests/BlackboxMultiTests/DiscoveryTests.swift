@@ -4,9 +4,9 @@ import SwiftUI
 
 final class DiscoveryTests: XCTestCase {
     func testCoverageAcrossRolesAndStages() {
-        XCTAssertEqual(PuzzleRegistry.all.count, 120)
-        XCTAssertEqual(Orbit.soloOrder.count, 75)
-        XCTAssertEqual(Orbit.duoOrder.count, 45)
+        XCTAssertEqual(PuzzleRegistry.all.count, 141)
+        XCTAssertEqual(Orbit.soloOrder.count, 90)
+        XCTAssertEqual(Orbit.duoOrder.count, 51)
         for duo in [true,false] {
             let ordered = duo ? Orbit.duoOrder : Orbit.soloOrder
             XCTAssertEqual(Orbit.levels(duo).map(\.id), ordered)

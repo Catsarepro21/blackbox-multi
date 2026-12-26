@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Purpose-built minimalist OLED Canvas renderers for all 9 multi-light BlackboxPuzzle levels.
+/// Purpose-built minimalist OLED Canvas renderers for all 30 multi-light BlackboxPuzzle levels.
 struct BlackboxCanvas: View {
     let engine: PuzzleEngine
     let puzzle: BlackboxPuzzle
@@ -39,6 +39,48 @@ struct BlackboxCanvas: View {
                     drawOppositeWorlds(&context, size: size, center: center)
                 case .ghostFlip:
                     drawGhostFlip(&context, center: center, r: radius, t: t)
+                case .levelSpirit:
+                    drawLevelSpirit(&context, center: center, r: radius)
+                case .pendulumArc:
+                    drawPendulumArc(&context, center: center, r: radius)
+                case .freefallCatch:
+                    drawFreefallCatch(&context, center: center, r: radius, t: t)
+                case .twilightDial:
+                    drawTwilightDial(&context, center: center, r: radius)
+                case .powerTriad:
+                    drawPowerTriad(&context, center: center, r: radius, t: t)
+                case .decibelLadder:
+                    drawDecibelLadder(&context, center: center, r: radius)
+                case .blinkCode:
+                    drawBlinkCode(&context, center: center, r: radius, t: t)
+                case .shadowHold:
+                    drawShadowHold(&context, center: center, r: radius)
+                case .lodestone:
+                    drawLodestone(&context, center: center, r: radius, t: t)
+                case .shutterTrio:
+                    drawShutterTrio(&context, center: center, r: radius)
+                case .hideAndSeek:
+                    drawHideAndSeek(&context, center: center, r: radius, t: t)
+                case .silentEclipse:
+                    drawSilentEclipse(&context, center: center, r: radius)
+                case .elevatorShaft:
+                    drawElevatorShaft(&context, center: center, r: radius)
+                case .heartbeatTap:
+                    drawHeartbeatTap(&context, center: center, r: radius, t: t)
+                case .northPole:
+                    drawNorthPole(&context, center: center, r: radius)
+                case .mirrorTilt:
+                    drawMirrorTilt(&context, center: center, r: radius)
+                case .brightnessSeesaw:
+                    drawBrightnessSeesaw(&context, center: center, r: radius)
+                case .duetWhisper:
+                    drawDuetWhisper(&context, center: center, r: radius)
+                case .powerRelay:
+                    drawPowerRelay(&context, center: center, r: radius, t: t)
+                case .backToBack:
+                    drawBackToBack(&context, center: center, r: radius)
+                case .blindVolume:
+                    drawBlindVolume(&context, center: center, r: radius)
                 }
             }
         }
@@ -270,6 +312,245 @@ struct BlackboxCanvas: View {
                        with: .color(tint.opacity(0.55)), lineWidth: 1.6)
         }
     }
+
+    // MARK: - 15 New Solo Renderers
+
+    private func drawLevelSpirit(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let track = CGRect(x: center.x - r, y: center.y - 16, width: r * 2, height: 32)
+        ctx.stroke(Path(roundedRect: track, cornerRadius: 16), with: .color(tint.opacity(0.32)), lineWidth: 1.5)
+        let clampedRoll = max(-1.2, min(1.2, local.roll))
+        let bubbleX = center.x + CGFloat(clampedRoll / 1.2) * (r - 18)
+        ctx.fill(Path(ellipseIn: CGRect(x: bubbleX - 9, y: center.y - 9, width: 18, height: 18)), with: .color(tint.opacity(0.72)))
+        for (i, x) in [center.x, center.x - r * 0.78, center.x + r * 0.78].enumerated() {
+            drawGlowOrb(&ctx, at: CGPoint(x: x, y: center.y - 42), radius: 10, color: tint, lit: isLit(i))
+        }
+    }
+
+    private func drawPendulumArc(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let pivot = CGPoint(x: center.x, y: center.y - r * 0.65)
+        var arc = Path()
+        arc.addArc(center: pivot, radius: r * 1.15, startAngle: .degrees(40), endAngle: .degrees(140), clockwise: false)
+        ctx.stroke(arc, with: .color(tint.opacity(0.25)), lineWidth: 1.4)
+        let angle = Double.pi / 2 - max(-0.95, min(0.95, local.roll)) * 0.85
+        let bob = CGPoint(x: pivot.x + CGFloat(cos(angle)) * r * 1.15, y: pivot.y + CGFloat(sin(angle)) * r * 1.15)
+        var rod = Path(); rod.move(to: pivot); rod.addLine(to: bob)
+        ctx.stroke(rod, with: .color(tint.opacity(0.6)), lineWidth: 1.6)
+        ctx.fill(Path(ellipseIn: CGRect(x: bob.x - 7, y: bob.y - 7, width: 14, height: 14)), with: .color(tint))
+        for (i, deg) in [132.0, 48.0, 118.0].enumerated() {
+            let rad = deg * .pi / 180
+            let pt = CGPoint(x: pivot.x + CGFloat(cos(rad)) * (r * 1.15 + 22), y: pivot.y + CGFloat(sin(rad)) * (r * 1.15 + 22))
+            drawGlowOrb(&ctx, at: pt, radius: 9.5, color: tint, lit: isLit(i))
+        }
+    }
+
+    private func drawFreefallCatch(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat, t: Double) {
+        var shaft = Path(); shaft.move(to: CGPoint(x: center.x, y: center.y - r)); shaft.addLine(to: CGPoint(x: center.x, y: center.y + r))
+        ctx.stroke(shaft, with: .color(tint.opacity(0.26)), lineWidth: 1.5)
+        let ringR = 14 + CGFloat(min(1.8, local.userAccelerationMagnitude)) * 26 + CGFloat(sin(t * 2.4)) * 2
+        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - ringR, y: center.y - ringR, width: ringR * 2, height: ringR * 2)),
+                   with: .color(tint.opacity(0.55)), lineWidth: 1.4)
+        for (i, y) in [center.y - r * 0.78, center.y, center.y + r * 0.78].enumerated() {
+            drawGlowOrb(&ctx, at: CGPoint(x: center.x + 36, y: y), radius: 10, color: tint, lit: isLit(i))
+        }
+    }
+
+    private func drawTwilightDial(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let box = CGRect(x: center.x - r * 0.85, y: center.y - r * 0.85, width: r * 1.7, height: r * 1.7)
+        ctx.stroke(Path(roundedRect: box, cornerRadius: 14), with: .color(tint.opacity(0.28)), lineWidth: 1.4)
+        var cross = Path()
+        cross.move(to: CGPoint(x: center.x, y: box.minY)); cross.addLine(to: CGPoint(x: center.x, y: box.maxY))
+        cross.move(to: CGPoint(x: box.minX, y: center.y)); cross.addLine(to: CGPoint(x: box.maxX, y: center.y))
+        ctx.stroke(cross, with: .color(tint.opacity(0.18)), lineWidth: 1)
+        let dotX = box.minX + CGFloat(max(0, min(1, local.screenBrightness))) * box.width
+        let dotY = box.maxY - CGFloat(max(0, min(1, local.outputVolume))) * box.height
+        ctx.fill(Path(ellipseIn: CGRect(x: dotX - 7, y: dotY - 7, width: 14, height: 14)), with: .color(tint))
+        let off = r * 0.44
+        let pts = [CGPoint(x: center.x - off, y: center.y + off), CGPoint(x: center.x - off, y: center.y - off),
+                   CGPoint(x: center.x + off, y: center.y + off), CGPoint(x: center.x + off, y: center.y - off)]
+        for (i, pt) in pts.enumerated() { drawGlowOrb(&ctx, at: pt, radius: 10, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawPowerTriad(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat, t: Double) {
+        let cellW = r * 0.48, cellH = r * 0.82, gap: CGFloat = 14
+        let startX = center.x - (cellW * 1.5 + gap)
+        for i in 0..<3 {
+            let rect = CGRect(x: startX + CGFloat(i) * (cellW + gap), y: center.y - cellH * 0.5, width: cellW, height: cellH)
+            ctx.stroke(Path(roundedRect: rect, cornerRadius: 8), with: .color(tint.opacity(0.35)), lineWidth: 1.4)
+            drawGlowOrb(&ctx, at: CGPoint(x: rect.midX, y: rect.midY), radius: 10, color: tint, lit: isLit(i))
+        }
+        let pulse = local.isCharging ? (0.45 + 0.3 * sin(t * 4.5)) : (local.isLowPowerMode ? 0.35 : 0.14)
+        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
+                   with: .color(tint.opacity(pulse)), lineWidth: 1.2)
+    }
+
+    private func drawDecibelLadder(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let norm = max(0.0, min(1.0, (Double(local.micDecibels) + 60.0) / 55.0))
+        let barH = CGFloat(norm) * r * 1.5
+        ctx.fill(Path(roundedRect: CGRect(x: center.x - 10, y: center.y + r * 0.75 - barH, width: 20, height: max(4, barH)), cornerRadius: 6),
+                 with: .color(tint.opacity(0.7)))
+        for (i, y) in [center.y + r * 0.45, center.y, center.y - r * 0.45].enumerated() {
+            var rung = Path(); rung.move(to: CGPoint(x: center.x - r * 0.65, y: y)); rung.addLine(to: CGPoint(x: center.x + r * 0.65, y: y))
+            ctx.stroke(rung, with: .color(tint.opacity(0.24)), lineWidth: 1.2)
+            drawGlowOrb(&ctx, at: CGPoint(x: center.x + r * 0.75, y: y), radius: 9.5, color: tint, lit: isLit(i))
+        }
+    }
+
+    private func drawBlinkCode(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat, t: Double) {
+        let openFactor: CGFloat = local.isProximityCovered ? 0.12 : 0.58
+        var eye = Path()
+        eye.move(to: CGPoint(x: center.x - r * 0.85, y: center.y))
+        eye.addQuadCurve(to: CGPoint(x: center.x + r * 0.85, y: center.y), control: CGPoint(x: center.x, y: center.y - r * openFactor))
+        eye.addQuadCurve(to: CGPoint(x: center.x - r * 0.85, y: center.y), control: CGPoint(x: center.x, y: center.y + r * openFactor))
+        ctx.stroke(eye, with: .color(tint.opacity(0.65)), lineWidth: 1.8)
+        let irisR = (local.isProximityCovered ? 5 : 16) + CGFloat(sin(t * 2)) * 1.2
+        ctx.fill(Path(ellipseIn: CGRect(x: center.x - irisR, y: center.y - irisR, width: irisR * 2, height: irisR * 2)),
+                 with: .color(tint.opacity(local.isProximityCovered ? 0.25 : 0.65)))
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 34, y: center.y + r * 0.72), radius: 9.5, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawShadowHold(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let baseR = r * 0.72
+        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - baseR, y: center.y - baseR, width: baseR * 2, height: baseR * 2)),
+                   with: .color(tint.opacity(0.35)), lineWidth: 1.5)
+        let shiftX: CGFloat = local.isProximityCovered ? CGFloat(local.roll) * 14 : baseR * 1.15
+        let shade = CGRect(x: center.x - baseR * 0.85 + shiftX, y: center.y - baseR * 0.85, width: baseR * 1.7, height: baseR * 1.7)
+        ctx.fill(Path(ellipseIn: shade), with: .color(Color.black.opacity(0.85)))
+        ctx.stroke(Path(ellipseIn: shade), with: .color(tint.opacity(0.25)), lineWidth: 1)
+        let pts = [CGPoint(x: center.x - r * 0.68, y: center.y + r * 0.78), CGPoint(x: center.x, y: center.y + r * 0.88), CGPoint(x: center.x + r * 0.68, y: center.y + r * 0.78)]
+        for (i, pt) in pts.enumerated() { drawGlowOrb(&ctx, at: pt, radius: 9.5, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawLodestone(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat, t: Double) {
+        let norm = CGFloat((max(20.0, min(200.0, local.magneticFieldMicroTesla)) - 20.0) / 180.0)
+        for ring in 1...3 {
+            let rr = r * (0.28 * CGFloat(ring) + norm * 0.16) + CGFloat(sin(t * 2 + Double(ring))) * 2
+            ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
+                       with: .color(tint.opacity(0.22 + Double(norm) * 0.35)), lineWidth: 1.3)
+        }
+        for i in 0..<3 {
+            let a = -Double.pi / 2 + Double(i) * (2 * Double.pi / 3)
+            drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(cos(a)) * r * 0.88, y: center.y + CGFloat(sin(a)) * r * 0.88), radius: 10, color: tint, lit: isLit(i))
+        }
+    }
+
+    private func drawShutterTrio(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let half = r * 0.72, corner: CGFloat = 18
+        for (sx, sy, dx, dy) in [(-1.0, -1.0, 1.0, 1.0), (1.0, -1.0, -1.0, 1.0), (-1.0, 1.0, 1.0, -1.0), (1.0, 1.0, -1.0, -1.0)] {
+            let cx = center.x + CGFloat(sx) * half, cy = center.y + CGFloat(sy) * half
+            var p = Path(); p.move(to: CGPoint(x: cx + CGFloat(dx) * corner, y: cy)); p.addLine(to: CGPoint(x: cx, y: cy)); p.addLine(to: CGPoint(x: cx, y: cy + CGFloat(dy) * corner))
+            ctx.stroke(p, with: .color(tint.opacity(0.6)), lineWidth: 2)
+        }
+        let pts = [CGPoint(x: center.x, y: center.y - r * 0.38), CGPoint(x: center.x - r * 0.38, y: center.y + r * 0.28), CGPoint(x: center.x + r * 0.38, y: center.y + r * 0.28)]
+        for (i, pt) in pts.enumerated() { drawGlowOrb(&ctx, at: pt, radius: 10, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawHideAndSeek(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat, t: Double) {
+        let rr = r * 0.75 * CGFloat(0.88 + 0.08 * sin(t * 2.2))
+        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
+                   with: .color(tint.opacity(0.32)), style: StrokeStyle(lineWidth: 1.5, dash: [6, 6]))
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 36, y: center.y), radius: 11, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawSilentEclipse(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let outerR = r * (0.45 + CGFloat(max(0.05, min(1.0, local.screenBrightness))) * 0.45)
+        let innerR = r * (0.25 + CGFloat(max(0.05, min(1.0, local.outputVolume))) * 0.40)
+        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - outerR, y: center.y - outerR, width: outerR * 2, height: outerR * 2)), with: .color(tint.opacity(0.45)), lineWidth: 1.5)
+        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - innerR, y: center.y - innerR, width: innerR * 2, height: innerR * 2)), with: .color(tint.opacity(0.30)), lineWidth: 1.2)
+        for i in 0..<3 {
+            let a = -Double.pi / 2 + Double(i) * (2 * Double.pi / 3)
+            drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(cos(a)) * r * 0.85, y: center.y + CGFloat(sin(a)) * r * 0.85), radius: 10, color: tint, lit: isLit(i))
+        }
+    }
+
+    private func drawElevatorShaft(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        ctx.stroke(Path(roundedRect: CGRect(x: center.x - 24, y: center.y - r * 0.88, width: 48, height: r * 1.76), cornerRadius: 10),
+                   with: .color(tint.opacity(0.30)), lineWidth: 1.4)
+        let altNorm = max(-1.0, min(1.0, local.relativeAltitudeMeters / 0.8 + local.pitch / 1.5))
+        let carY = center.y - CGFloat(altNorm) * (r * 0.68)
+        ctx.fill(Path(roundedRect: CGRect(x: center.x - 16, y: carY - 12, width: 32, height: 24), cornerRadius: 6), with: .color(tint.opacity(0.72)))
+        for (i, y) in [center.y - r * 0.65, center.y + r * 0.65, center.y].enumerated() {
+            drawGlowOrb(&ctx, at: CGPoint(x: center.x + 48, y: y), radius: 9.5, color: tint, lit: isLit(i))
+        }
+    }
+
+    private func drawHeartbeatTap(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat, t: Double) {
+        let spike = CGFloat(min(1.0, local.userAccelerationMagnitude / 0.6))
+        for ring in 1...3 {
+            let rr = r * 0.26 * CGFloat(ring) + spike * 12 + CGFloat(sin(t * 3.0 - Double(ring))) * 2
+            ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
+                       with: .color(tint.opacity(0.28 + Double(spike) * 0.35)), lineWidth: 1.5)
+        }
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 34, y: center.y), radius: 10, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawNorthPole(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - r * 0.82, y: center.y - r * 0.82, width: r * 1.64, height: r * 1.64)),
+                   with: .color(tint.opacity(0.28)), lineWidth: 1.4)
+        let heading = -local.yaw - Double.pi / 2
+        var needle = Path(); needle.move(to: center)
+        needle.addLine(to: CGPoint(x: center.x + CGFloat(cos(heading)) * r * 0.70, y: center.y + CGFloat(sin(heading)) * r * 0.70))
+        ctx.stroke(needle, with: .color(tint), lineWidth: 2.2)
+        let pts = [CGPoint(x: center.x - r * 0.55, y: center.y + r * 0.72), CGPoint(x: center.x, y: center.y - r * 0.88), CGPoint(x: center.x + r * 0.55, y: center.y + r * 0.72)]
+        for (i, pt) in pts.enumerated() { drawGlowOrb(&ctx, at: pt, radius: 9.5, color: tint, lit: isLit(i)) }
+    }
+
+    // MARK: - 6 New Co-Op Renderers
+
+    private func drawMirrorTilt(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        for (idx, rollVal) in [local.roll, partner.roll].enumerated() {
+            let y = center.y + (idx == 0 ? -24.0 : 24.0)
+            let dx = CGFloat(cos(rollVal * 0.5)) * r * 0.75, dy = CGFloat(sin(rollVal * 0.5)) * r * 0.75
+            var bar = Path(); bar.move(to: CGPoint(x: center.x - dx, y: y - dy)); bar.addLine(to: CGPoint(x: center.x + dx, y: y + dy))
+            ctx.stroke(bar, with: .color(tint.opacity(idx == 0 ? 0.85 : 0.45)), lineWidth: 2.4)
+        }
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 38, y: center.y - r * 0.78), radius: 10, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawBrightnessSeesaw(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let bA = CGFloat(max(0, min(1, isHost ? local.screenBrightness : partner.screenBrightness)))
+        let bB = CGFloat(max(0, min(1, isHost ? partner.screenBrightness : local.screenBrightness)))
+        var beam = Path()
+        beam.move(to: CGPoint(x: center.x - r * 0.8, y: center.y + (0.5 - bA) * r))
+        beam.addLine(to: CGPoint(x: center.x + r * 0.8, y: center.y + (0.5 - bB) * r))
+        ctx.stroke(beam, with: .color(tint.opacity(0.75)), lineWidth: 2.2)
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 38, y: center.y + r * 0.78), radius: 10, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawDuetWhisper(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let hA = CGFloat(max(0.05, min(1.0, (Double(isHost ? local.micDecibels : partner.micDecibels) + 60) / 55))) * r * 1.2
+        let hB = CGFloat(max(0.05, min(1.0, (Double(isHost ? partner.micDecibels : local.micDecibels) + 60) / 55))) * r * 1.2
+        ctx.fill(Path(roundedRect: CGRect(x: center.x - 38, y: center.y + r * 0.45 - hA, width: 22, height: hA), cornerRadius: 6), with: .color(tint.opacity(0.78)))
+        ctx.fill(Path(roundedRect: CGRect(x: center.x + 16, y: center.y + r * 0.45 - hB, width: 22, height: hB), cornerRadius: 6), with: .color(tint.opacity(0.45)))
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 36, y: center.y + r * 0.80), radius: 10, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawPowerRelay(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat, t: Double) {
+        let lpA = isHost ? local.isLowPowerMode : partner.isLowPowerMode
+        let lpB = isHost ? partner.isLowPowerMode : local.isLowPowerMode
+        let left = CGPoint(x: center.x - r * 0.62, y: center.y), right = CGPoint(x: center.x + r * 0.62, y: center.y)
+        var wire = Path(); wire.move(to: left); wire.addLine(to: right)
+        ctx.stroke(wire, with: .color(tint.opacity(0.35 + 0.15 * sin(t * 3))), lineWidth: 1.8)
+        drawGlowOrb(&ctx, at: left, radius: 14, color: tint, lit: lpA)
+        drawGlowOrb(&ctx, at: right, radius: 14, color: tint, lit: lpB)
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 34, y: center.y - r * 0.72), radius: 9.5, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawBackToBack(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        ctx.stroke(Path(roundedRect: CGRect(x: center.x - r * 0.72, y: center.y - 28, width: 34, height: 56), cornerRadius: 8), with: .color(tint.opacity(0.75)), lineWidth: 1.8)
+        ctx.stroke(Path(roundedRect: CGRect(x: center.x + r * 0.72 - 34, y: center.y - 28, width: 34, height: 56), cornerRadius: 8), with: .color(tint.opacity(0.45)), lineWidth: 1.8)
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 36, y: center.y + r * 0.76), radius: 10, color: tint, lit: isLit(i)) }
+    }
+
+    private func drawBlindVolume(_ ctx: inout GraphicsContext, center: CGPoint, r: CGFloat) {
+        let vA = CGFloat(max(0.05, min(1.0, isHost ? local.outputVolume : partner.outputVolume)))
+        let vB = CGFloat(max(0.05, min(1.0, isHost ? partner.outputVolume : local.outputVolume)))
+        var arcA = Path(); arcA.addArc(center: center, radius: r * 0.78, startAngle: .degrees(180), endAngle: .degrees(180 + Double(vA) * 160), clockwise: false)
+        ctx.stroke(arcA, with: .color(tint.opacity(0.8)), lineWidth: 2.4)
+        var arcB = Path(); arcB.addArc(center: center, radius: r * 0.56, startAngle: .degrees(0), endAngle: .degrees(Double(vB) * 160), clockwise: false)
+        ctx.stroke(arcB, with: .color(tint.opacity(0.45)), lineWidth: 2.4)
+        for i in 0..<3 { drawGlowOrb(&ctx, at: CGPoint(x: center.x + CGFloat(i - 1) * 34, y: center.y), radius: 9.5, color: tint, lit: isLit(i)) }
+    }
+
 }
 
 // MARK: - Multi-Light HUD & Edge Bloom Overlay

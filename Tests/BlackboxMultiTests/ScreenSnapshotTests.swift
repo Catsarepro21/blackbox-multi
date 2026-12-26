@@ -76,7 +76,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
         // 4. Solo puzzles
         let solo = PuzzleRegistry.soloPuzzles
-        XCTAssertEqual(solo.count, 75)
+        XCTAssertEqual(solo.count, 90)
         try renderPuzzleSheet(puzzles: Array(solo.prefix(18)), title: "SOLO 01-18", filename: "solo_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(solo.dropFirst(18).prefix(18)), title: "SOLO 19-36", filename: "solo_puzzles_2.png")
 
@@ -86,7 +86,7 @@ final class ScreenSnapshotTests: XCTestCase {
 
         // 5. Co-op puzzles
         let coop = PuzzleRegistry.coopPuzzles
-        XCTAssertEqual(coop.count, 45)
+        XCTAssertEqual(coop.count, 51)
         try renderPuzzleSheet(puzzles: Array(coop.prefix(15)), title: "COOP 01-15", filename: "coop_puzzles_1.png")
         try renderPuzzleSheet(puzzles: Array(coop.dropFirst(15).prefix(15)), title: "COOP 16-30", filename: "coop_puzzles_2.png")
 

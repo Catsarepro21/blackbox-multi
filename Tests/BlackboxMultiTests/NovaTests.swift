@@ -178,7 +178,7 @@ final class NovaTests: XCTestCase {
         for duo in [false, true] {
             let sky = Orbit.layout(duo)
             let ids = sky.levels.map(\.id)
-            XCTAssertEqual(ids.count, duo ? 45 : 75)
+            XCTAssertEqual(ids.count, duo ? 51 : 90)
             let nova = sky.levels.filter { p in NovaPuzzle.all.contains { $0.id == p.id } }.map(\.id)
             XCTAssertEqual(nova.count, duo ? 12 : 24)
             XCTAssertTrue(Set(nova).isSubset(of: Set(ids)))

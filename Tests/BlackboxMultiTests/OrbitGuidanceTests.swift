@@ -98,9 +98,9 @@ final class OrbitGuidanceTests: XCTestCase {
         XCTAssertEqual(OrbitWelcomeBeat.pinchToSky.next, .pinchToSky)
 
         XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 0), "")
-        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 1), "Try tilting.")
-        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 2), "Tilt or drag sideways.")
-        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 4), "Slide the star into a ring.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 1), "Nope — tilt your phone.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 2), "Hands off the glass! Tip it sideways.")
+        XCTAssertEqual(OrbitWelcomeFlow.dodgeMessage(forTapCount: 4), "Gravity does the work — tilt or slide into a ring.")
 
         XCTAssertEqual(OrbitWelcomeFlow.directionalProgress(roll: 0, dragX: 0, targetSign: 1), 0, accuracy: 0.001)
         XCTAssertGreaterThanOrEqual(OrbitWelcomeFlow.directionalProgress(roll: 0.55, dragX: 0, targetSign: 1), 0.86)
@@ -113,7 +113,7 @@ final class OrbitGuidanceTests: XCTestCase {
     }
 
     @MainActor func testEarlySoloCurveAndHintNudge() {
-        XCTAssertEqual(Array(Orbit.soloOrder.prefix(3)), ["keyhole", "pendulum", "firefly"])
+        XCTAssertEqual(Array(Orbit.soloOrder.prefix(3)), ["keyhole", "plumb-triad", "three-voices"])
         XCTAssertEqual(
             OrbitHintNudge.firstSentence(from: "The firefly flees direct taps. Hold a finger on the empty sky."),
             "The firefly flees direct taps."
@@ -276,5 +276,178 @@ final class OrbitGuidanceTests: XCTestCase {
             res = BlackboxPuzzle.ghostFlip.step(alpha: TelemetryPacket(gravityZ: -0.9), beta: TelemetryPacket(gravityZ: -0.9), uwb: .empty, deltaTime: 0.12, state: &s3)
         }
         XCTAssertTrue(res.isConditionMet)
+    }
+
+    func testBlackbox30MetadataAnd21NewPuzzlesSolve() {
+        XCTAssertEqual(BlackboxPuzzle.allCases.count, 30)
+        for p in BlackboxPuzzle.allCases {
+            XCTAssertGreaterThanOrEqual(p.stageCount, 3, p.id)
+            XCTAssertFalse(p.whisperHint.isEmpty, p.id)
+            XCTAssertFalse(p.nudgeHint.isEmpty, p.id)
+            XCTAssertFalse(p.clue.isEmpty, p.id)
+            XCTAssertFalse(p.glyph.isEmpty, p.id)
+        }
+
+        func runSolo(_ p: BlackboxPuzzle, _ steps: [(TelemetryPacket, Int)]) -> PuzzleEvaluation {
+            var s = PuzzleSessionState(stageCount: p.stageCount)
+            var res = PuzzleEvaluation(isConditionMet: false, closeness: 0)
+            for (pkt, count) in steps {
+                for _ in 0..<count {
+                    res = p.step(alpha: pkt, beta: .empty, uwb: .empty, deltaTime: 0.12, state: &s)
+                }
+            }
+            return res
+        }
+
+        func runCoop(_ p: BlackboxPuzzle, _ steps: [(TelemetryPacket, TelemetryPacket, Int)]) -> PuzzleEvaluation {
+            var s = PuzzleSessionState(stageCount: p.stageCount)
+            var res = PuzzleEvaluation(isConditionMet: false, closeness: 0)
+            for (a, b, count) in steps {
+                for _ in 0..<count {
+                    res = p.step(alpha: a, beta: b, uwb: .empty, deltaTime: 0.12, state: &s)
+                }
+            }
+            return res
+        }
+
+        // 15 new solo puzzles
+        XCTAssertTrue(runSolo(.levelSpirit, [
+            (TelemetryPacket(gravityZ: -0.95), 4),
+            (TelemetryPacket(roll: -1.15), 4),
+            (TelemetryPacket(roll: 1.15), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.pendulumArc, [
+            (TelemetryPacket(roll: -0.9), 3),
+            (TelemetryPacket(roll: 0.9), 3),
+            (TelemetryPacket(roll: -0.9), 3),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.freefallCatch, [
+            (TelemetryPacket(pitch: 1.2), 4),
+            (TelemetryPacket(userAccelerationMagnitude: 1.4), 2),
+            (TelemetryPacket(userAccelerationMagnitude: 0.01), 6),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.twilightDial, [
+            (TelemetryPacket(screenBrightness: 0.1, outputVolume: 0.1), 4),
+            (TelemetryPacket(screenBrightness: 0.1, outputVolume: 0.9), 4),
+            (TelemetryPacket(screenBrightness: 0.9, outputVolume: 0.1), 4),
+            (TelemetryPacket(screenBrightness: 0.9, outputVolume: 0.9), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.powerTriad, [
+            (TelemetryPacket(isLowPowerMode: true), 2),
+            (TelemetryPacket(isLowPowerMode: false), 2),
+            (TelemetryPacket(isLowPowerMode: false, isCharging: true), 2),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.decibelLadder, [
+            (TelemetryPacket(micDecibels: -34), 4),
+            (TelemetryPacket(micDecibels: -21), 4),
+            (TelemetryPacket(micDecibels: -10), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.blinkCode, [
+            (TelemetryPacket(isProximityCovered: true), 2),
+            (TelemetryPacket(isProximityCovered: false), 2),
+            (TelemetryPacket(isProximityCovered: true), 2),
+            (TelemetryPacket(isProximityCovered: false), 2),
+            (TelemetryPacket(isProximityCovered: true), 2),
+            (TelemetryPacket(isProximityCovered: false), 2),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.shadowHold, [
+            (TelemetryPacket(gravityZ: -0.95, isProximityCovered: true), 4),
+            (TelemetryPacket(roll: 1.0, isProximityCovered: true), 4),
+            (TelemetryPacket(gravityZ: -0.95, isProximityCovered: false), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.lodestone, [
+            (TelemetryPacket(magneticFieldMicroTesla: 130), 3),
+            (TelemetryPacket(magneticFieldMicroTesla: 45), 3),
+            (TelemetryPacket(magneticFieldMicroTesla: 155), 3),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.shutterTrio, [
+            (TelemetryPacket(pitch: 1.1, didTakeScreenshot: true), 1),
+            (TelemetryPacket(didTakeScreenshot: false), 1),
+            (TelemetryPacket(roll: 1.0, didTakeScreenshot: true), 1),
+            (TelemetryPacket(didTakeScreenshot: false), 1),
+            (TelemetryPacket(gravityZ: -0.95, didTakeScreenshot: true), 1),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.hideAndSeek, [
+            (TelemetryPacket(isLockedOrBackgrounded: true), 1),
+            (TelemetryPacket(isLockedOrBackgrounded: false), 1),
+            (TelemetryPacket(isLockedOrBackgrounded: true), 1),
+            (TelemetryPacket(isLockedOrBackgrounded: false), 1),
+            (TelemetryPacket(isLockedOrBackgrounded: true), 1),
+            (TelemetryPacket(isLockedOrBackgrounded: false), 1),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.silentEclipse, [
+            (TelemetryPacket(screenBrightness: 0.05), 3),
+            (TelemetryPacket(outputVolume: 0.0), 3),
+            (TelemetryPacket(screenBrightness: 0.05, outputVolume: 0.0, isProximityCovered: true), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.elevatorShaft, [
+            (TelemetryPacket(relativeAltitudeMeters: 0.7), 3),
+            (TelemetryPacket(relativeAltitudeMeters: -0.5), 3),
+            (TelemetryPacket(gravityZ: -0.95), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.heartbeatTap, [
+            (TelemetryPacket(userAccelerationMagnitude: 0.04), 1),
+            (TelemetryPacket(userAccelerationMagnitude: 0.5), 1),
+            (TelemetryPacket(userAccelerationMagnitude: 0.04), 1),
+            (TelemetryPacket(userAccelerationMagnitude: 0.5), 1),
+            (TelemetryPacket(userAccelerationMagnitude: 0.04), 1),
+            (TelemetryPacket(userAccelerationMagnitude: 0.5), 1),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runSolo(.northPole, [
+            (TelemetryPacket(pitch: 1.1), 3),
+            (TelemetryPacket(pitch: 1.1, yaw: 0.05), 3),
+            (TelemetryPacket(pitch: 1.1, yaw: 0.05, userAccelerationMagnitude: 0.01), 6),
+        ]).isConditionMet)
+
+        // 6 new co-op puzzles
+        XCTAssertTrue(runCoop(.mirrorTilt, [
+            (TelemetryPacket(roll: -0.9), TelemetryPacket(roll: -0.85), 4),
+            (TelemetryPacket(roll: 0.0), TelemetryPacket(roll: 0.02), 4),
+            (TelemetryPacket(roll: 0.9), TelemetryPacket(roll: 0.85), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runCoop(.brightnessSeesaw, [
+            (TelemetryPacket(screenBrightness: 0.1), TelemetryPacket(screenBrightness: 0.9), 4),
+            (TelemetryPacket(screenBrightness: 0.5), TelemetryPacket(screenBrightness: 0.5), 4),
+            (TelemetryPacket(screenBrightness: 0.9), TelemetryPacket(screenBrightness: 0.1), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runCoop(.duetWhisper, [
+            (TelemetryPacket(micDecibels: -18), TelemetryPacket(micDecibels: -52), 4),
+            (TelemetryPacket(micDecibels: -52), TelemetryPacket(micDecibels: -18), 4),
+            (TelemetryPacket(micDecibels: -18), TelemetryPacket(micDecibels: -18), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runCoop(.powerRelay, [
+            (TelemetryPacket(isLowPowerMode: true), TelemetryPacket(isLowPowerMode: false), 3),
+            (TelemetryPacket(isLowPowerMode: true), TelemetryPacket(isLowPowerMode: true), 3),
+            (TelemetryPacket(isLowPowerMode: false), TelemetryPacket(isLowPowerMode: true), 3),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runCoop(.backToBack, [
+            (TelemetryPacket(roll: -0.9), TelemetryPacket(roll: 0.9), 4),
+            (TelemetryPacket(pitch: 1.15), TelemetryPacket(pitch: 1.15), 4),
+            (TelemetryPacket(gravityZ: 0.9), TelemetryPacket(gravityZ: 0.9), 4),
+        ]).isConditionMet)
+
+        XCTAssertTrue(runCoop(.blindVolume, [
+            (TelemetryPacket(isProximityCovered: true), TelemetryPacket(outputVolume: 0.02), 4),
+            (TelemetryPacket(outputVolume: 0.95), TelemetryPacket(isProximityCovered: true), 4),
+            (TelemetryPacket(outputVolume: 0.5, isProximityCovered: false), TelemetryPacket(outputVolume: 0.52, isProximityCovered: false), 4),
+        ]).isConditionMet)
     }
 }
