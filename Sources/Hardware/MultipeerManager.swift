@@ -18,12 +18,23 @@ private struct UncheckedSendableBox<Value>: @unchecked Sendable {
 final class MultipeerManager: NSObject {
     static let serviceType = "bbmulti"
 
+    var remoteID: String? { connectedRemotePeerID?.displayName }
+    var onReadiness: ((SensorCapability, UUID?) -> Void)?
+    func sendReadiness(_ missing: SensorCapability, previous: UUID?) {
+        send(.readiness(missing, previous), mode: .reliable)
+    }
+
+    var onDiscoveryFailure: ((String) -> Void)?
+    private var radio: OrbitRadio?
+    private var fallback: Task<Void, Never>?
+    private var bonjourFailed = false
+    private var bluetoothIssue: String?
     var onCapabilities: ((Bool) -> Void)?
     private var visible = Set<MCPeerID>()
     private var selected: MCPeerID?
     private var settleTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
-    private static let protocolTag = "orbit66"
+    private static let protocolTag = "orbit105d"
 
     let localPeerIDString: String
     private(set) var connectionState: ConnectionState = .idle
@@ -90,23 +101,84 @@ final class MultipeerManager: NSObject {
         updateState(.searching, role: nil)
         newAdvertiser.startAdvertisingPeer()
         newBrowser.startBrowsingForPeers()
+        // A host may silently filter an undeclared Bonjour service.
+        fallback = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            self?.startRadio()
+        }
+    }
+
+    private func stopBonjour() {
+        settleTask?.cancel()
+        settleTask = nil
+        visible.removeAll()
+        advertiser?.delegate = nil
+        advertiser?.stopAdvertisingPeer()
+        advertiser = nil
+        browser?.delegate = nil
+        browser?.stopBrowsingForPeers()
+        browser = nil
+    }
+
+    private func stopRadio() {
+        fallback?.cancel()
+        fallback = nil
+        radio?.stop()
+        radio = nil
+    }
+
+    private func discoveryFailed() {
+        guard selected == nil else { return }
+        bonjourFailed = true
+        stopBonjour()
+        if let bluetoothIssue { reportFailure(bluetoothIssue) }
+        else { startRadio() }
+    }
+
+    private func reportFailure(_ reason: String) {
+        stop()
+        onDiscoveryFailure?(reason)
+    }
+
+    private func startRadio() {
+        guard let session, selected == nil, radio == nil, visible.isEmpty else { return }
+        let link = OrbitRadio(session: session)
+        radio = link
+        link.detected = { [weak self] in
+            guard let self, self.selected == nil, self.visible.isEmpty else { return }
+            self.updateState(.connecting, role: nil)
+            self.startInviteTimeout()
+        }
+        link.ready = { [weak self] peer, data in
+            guard let self, self.selected == nil, self.visible.isEmpty, let current = self.session else { return }
+            self.stopBonjour()
+            self.select(peer)
+            current.connectPeer(peer, withNearbyConnectionData: data)
+        }
+        link.retry = { [weak self] in self?.restart() }
+        link.failed = { [weak self] reason in
+            guard let self else { return }
+            self.stopRadio()
+            self.bluetoothIssue = reason
+            if self.bonjourFailed { self.reportFailure(reason) }
+            else if self.selected == nil && self.visible.isEmpty {
+                self.cancelInviteTimeout()
+                self.updateState(.searching, role: nil)
+                self.onDiscoveryFailure?(reason + " Local network discovery is still active.")
+            }
+        }
+        link.start()
     }
 
     func stop() {
-        settleTask?.cancel()
-        settleTask = nil
+        stopRadio()
+        stopBonjour()
+        bonjourFailed = false
+        bluetoothIssue = nil
         retryTask?.cancel()
         retryTask = nil
-        visible.removeAll()
         selected = nil
         cancelInviteTimeout()
-        advertiser?.stopAdvertisingPeer()
-        advertiser?.delegate = nil
-        advertiser = nil
-
-        browser?.stopBrowsingForPeers()
-        browser?.delegate = nil
-        browser = nil
 
         session?.disconnect()
         session?.delegate = nil
@@ -200,6 +272,12 @@ final class MultipeerManager: NSObject {
     private func considerPeers() {
         guard selected == nil, session != nil else { return }
         settleTask?.cancel()
+        if !visible.isEmpty {
+            stopRadio()
+            cancelInviteTimeout()
+        } else if fallback == nil && bluetoothIssue == nil {
+            startRadio()
+        }
         updateState(visible.isEmpty ? .searching : .peerDetected, role: nil)
         guard visible.count == 1, let candidate = visible.first else { return }
         settleTask = Task { @MainActor [weak self] in
@@ -246,8 +324,8 @@ final class MultipeerManager: NSObject {
             cancelInviteTimeout()
             connectedRemotePeerID = peerID
             let role = HostElection.role(localID: localPeerIDString, remoteID: peerID.displayName)
-            advertiser?.stopAdvertisingPeer()
-            browser?.stopBrowsingForPeers()
+            stopRadio()
+            stopBonjour()
             updateState(.connected, role: role)
 
         case .notConnected:
@@ -270,6 +348,8 @@ final class MultipeerManager: NSObject {
             onSyncReceived?(packet)
         case .selectPuzzle(let puzzleID, let round):
             onSelectPuzzleReceived?(puzzleID, round)
+        case .readiness(let missing, let previous):
+            onReadiness?(missing, previous)
         case .capabilities(let uwb):
             onCapabilities?(uwb)
         case .hoverPuzzle(let puzzleID):
@@ -288,8 +368,9 @@ extension MultipeerManager: MCSessionDelegate {
     ) {
         let boxedPeer = UncheckedSendableBox(value: peerID)
         let rawState = state.rawValue
+        let identity = ObjectIdentifier(session)
         Task { @MainActor [weak self] in
-            guard let self, self.session === session, let resolvedState = MCSessionState(rawValue: rawState) else { return }
+            guard let self, let current = self.session, ObjectIdentifier(current) == identity, let resolvedState = MCSessionState(rawValue: rawState) else { return }
             self.handlePeerStateChange(boxedPeer.value, state: resolvedState)
         }
     }
@@ -299,8 +380,10 @@ extension MultipeerManager: MCSessionDelegate {
         didReceive data: Data,
         fromPeer peerID: MCPeerID
     ) {
+        let identity = ObjectIdentifier(session)
+        let peer = UncheckedSendableBox(value: peerID)
         Task { @MainActor [weak self] in
-            guard let self, self.session === session, self.connectedRemotePeerID == peerID else { return }
+            guard let self, let current = self.session, ObjectIdentifier(current) == identity, self.connectedRemotePeerID == peer.value else { return }
             self.handleReceivedData(data)
         }
     }
@@ -337,11 +420,13 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         withDiscoveryInfo info: [String: String]?
     ) {
         let tag = info?["v"]
+        let identity = ObjectIdentifier(browser)
+        let peer = UncheckedSendableBox(value: peerID)
         Task { @MainActor [weak self] in
-            guard let self, self.browser === browser, tag == Self.protocolTag,
-                  self.selected == nil, peerID.displayName != self.localPeerIDString,
-                  UUID(uuidString: peerID.displayName) != nil else { return }
-            if self.visible.insert(peerID).inserted { self.considerPeers() }
+            guard let self, let current = self.browser, ObjectIdentifier(current) == identity, tag == Self.protocolTag,
+                  self.selected == nil, peer.value.displayName != self.localPeerIDString,
+                  UUID(uuidString: peer.value.displayName) != nil else { return }
+            if self.visible.insert(peer.value).inserted { self.considerPeers() }
         }
     }
 
@@ -349,9 +434,11 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         _ browser: MCNearbyServiceBrowser,
         lostPeer peerID: MCPeerID
     ) {
+        let identity = ObjectIdentifier(browser)
+        let peer = UncheckedSendableBox(value: peerID)
         Task { @MainActor [weak self] in
-            guard let self, self.browser === browser else { return }
-            if self.visible.remove(peerID) != nil { self.considerPeers() }
+            guard let self, let current = self.browser, ObjectIdentifier(current) == identity else { return }
+            if self.visible.remove(peer.value) != nil { self.considerPeers() }
         }
     }
 
@@ -359,8 +446,10 @@ extension MultipeerManager: MCNearbyServiceBrowserDelegate {
         _ browser: MCNearbyServiceBrowser,
         didNotStartBrowsingForPeers error: Error
     ) {
+        let identity = ObjectIdentifier(browser)
         Task { @MainActor [weak self] in
-            if self?.browser === browser { self?.stop() }
+            guard let self, let current = self.browser, ObjectIdentifier(current) == identity else { return }
+            self.discoveryFailed()
         }
     }
 }
@@ -376,8 +465,9 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
     ) {
         let boxedPeer = UncheckedSendableBox(value: peerID)
         let boxedHandler = UncheckedSendableBox(value: invitationHandler)
+        let identity = ObjectIdentifier(advertiser)
         Task { @MainActor [weak self] in
-            guard let self, self.advertiser === advertiser, context == Data(Self.protocolTag.utf8) else {
+            guard let self, let current = self.advertiser, ObjectIdentifier(current) == identity, context == Data(Self.protocolTag.utf8) else {
                 boxedHandler.value(false, nil)
                 return
             }
@@ -389,8 +479,10 @@ extension MultipeerManager: MCNearbyServiceAdvertiserDelegate {
         _ advertiser: MCNearbyServiceAdvertiser,
         didNotStartAdvertisingPeer error: Error
     ) {
+        let identity = ObjectIdentifier(advertiser)
         Task { @MainActor [weak self] in
-            if self?.advertiser === advertiser { self?.stop() }
+            guard let self, let current = self.advertiser, ObjectIdentifier(current) == identity else { return }
+            self.discoveryFailed()
         }
     }
 }

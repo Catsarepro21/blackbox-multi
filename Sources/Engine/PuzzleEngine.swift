@@ -22,6 +22,8 @@ final class PuzzleEngine {
     var isSolved: Bool = false
     var isOccluded: Bool = false
     var solvedIDs: Set<String> = []
+    var hintLedger: HintSparkleLedger = HintSparkleLedger()
+    private static let hintLedgerKey = "orbit.hint.sparkles.v1" 
     var isOnboarded: Bool = false
     var hasShownExitHint: Bool = false
 
@@ -42,6 +44,18 @@ final class PuzzleEngine {
     var simulatedUWBState: UWBState = .empty
 
     // MARK: - Effective State
+
+    var visualLocal: TelemetryPacket {
+        isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : sensorHub.visualPose(localTelemetry)
+    }
+
+    var visualAlpha: TelemetryPacket {
+        localRole == .alpha && !isSimulatorOverrideEnabled ? visualLocal : effectiveAlphaTelemetry
+    }
+
+    var visualBeta: TelemetryPacket {
+        localRole == .beta && !isSimulatorOverrideEnabled ? visualLocal : effectiveBetaTelemetry
+    }
 
     var effectiveAlphaTelemetry: TelemetryPacket {
         if isSimulatorOverrideEnabled {
@@ -77,7 +91,119 @@ final class PuzzleEngine {
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     @ObservationIgnored private var lastTickDate: Date?
 
+    private static let zenithKey = "orbit.zenith"
+    private(set) var zenithComplete = false
+    var knownSolveCount: Int { solvedIDs.intersection(PuzzleRegistry.all.map(\.id)).count }
+    var canOpenZenith: Bool { Zenith.unlocked(solvedIDs) }
+    var discoveryIssue: String?
+
+    @ObservationIgnored private var coverGuide = CoverGuide()
+
+    var usesCoverGuide: Bool {
+        guard let puzzle = activePuzzle else { return false }
+        let role: PlayerRole = puzzle.mode == .solo ? .alpha : localRole
+        return puzzle.requiredCapabilities(for:role).contains(.proximity)
+    }
+
+    func previewCover(_ cue: CoverCue) {
+        guard activePuzzle == nil else { return }
+        hapticEngine.playCover(cue)
+    }
+
+    private func updateCoverGuide(_ puzzle: any CoopPuzzle, dt: Double) {
+        guard usesCoverGuide, startHardwareLoop, !isSimulatorOverrideEnabled else { return }
+        guard !isSolved, !waitingForPeer, !needsMicrophone, sensorNotice == nil else {
+            coverGuide = CoverGuide()
+            hapticEngine.stopCover()
+            return
+        }
+        let role: PlayerRole = puzzle.mode == .solo ? .alpha : localRole
+        if let cue = coverGuide.sample(id:puzzle.id,role:role,near:localTelemetry.isProximityCovered,
+                                       state:sessionState,dt:dt) {
+            hapticEngine.playCover(cue)
+        }
+    }
+
+    func markAlignment() {
+        hapticEngine.playStageTick()
+        playTone(.nudge)
+    }
+
+    func previewSolveTone() {
+        guard userDefaults.object(forKey: "orbit.sound") as? Bool != false else { return }
+        tone.play(cue: .solve(streak: solveStreak, crown: true))
+    }
+
+    func playStarTap() {
+        hapticEngine.playStarSelect()
+        if startHardwareLoop, !isSimulatorOverrideEnabled,
+           userDefaults.object(forKey: "orbit.sound") as? Bool != false {
+            tone.play(cue: .tap)
+        }
+    }
+
+    func setWelcomeMotionActive(_ active: Bool) {
+        guard activePuzzleID == nil, startHardwareLoop else { return }
+        if active {
+            hapticEngine.prepare()
+            sensorHub.activate(.motion)
+        } else {
+            sensorHub.deactivateAll()
+        }
+    }
+
+    func playWelcomeChime(stage: Int = 1) {
+        hapticEngine.playWarmthDetent(level: min(3, max(1, stage + 2)))
+        playTourCue(.stage(stage))
+    }
+
+    func playWelcomeComplete() {
+        hapticEngine.playCrownBurst()
+        playTourCue(.solve(streak: 0, crown: true))
+    }
+
+    private func playTourCue(_ cue: OrbitTone.Cue) {
+        guard activePuzzleID == nil, !isOnboarded, startHardwareLoop,
+              !isSimulatorOverrideEnabled, userDefaults.object(forKey:"orbit.sound") as? Bool != false else { return }
+        tone.play(cue:cue)
+    }
+
+    func leaveWelcome(_ beat: OrbitWelcomeBeat, skipped: Bool = false) {
+        guard !isOnboarded, activePuzzleID == nil else { return }
+        if exploringTogether { stopPairing() }
+        setWelcomeMotionActive(false)
+        completeOnboarding(skipped:true)
+        guard !skipped, beat == .pinchToSky else { return }
+        // Both sockets were earned during the tour. No second playthrough.
+        if solvedIDs.insert(FirstLight.id).inserted {
+            solveStreak += 1
+            persistSolvedIDs()
+        }
+        welcomeStar = !solvedIDs.contains("paper-plane")
+    }
+
+    static func warmthBucket(for closeness: Double) -> Int {
+        if closeness >= 0.90 { return 3 }
+        if closeness >= 0.75 { return 2 }
+        if closeness >= 0.50 { return 1 }
+        return 0
+    }
+
+    func finishZenith() {
+        guard canOpenZenith else { return }
+        zenithComplete = true
+        userDefaults.set(true, forKey: Self.zenithKey)
+        hapticEngine.playSolveSnap()
+    }
+
+    private static let mapKey = "orbit.unifiedMap.v1"
+    private var inheritedGroups = [4, 4]
+    func unlockedFloor(duo: Bool) -> Int { inheritedGroups[duo ? 1 : 0] }
+
     static let solvedIDsKey = "blackbox_multi_solved_ids"
+    static let firstLightKey = "orbit.firstLight.v1"
+    private(set) var isOpening = false
+    var welcomeStar = false
     static let onboardedKey = "blackbox_multi_onboarded"
     static let exitHintShownKey = "blackbox_multi_exit_hint_shown"
     private static let tickIntervalNanoseconds: UInt64 = 66_666_667 // ~15 Hz
@@ -101,13 +227,80 @@ final class PuzzleEngine {
         if let saved = userDefaults.stringArray(forKey: Self.solvedIDsKey) {
             self.solvedIDs = Set(saved)
         }
-        self.isOnboarded = userDefaults.bool(forKey: Self.onboardedKey)
+        if let groups = userDefaults.array(forKey: Self.mapKey) as? [Int], groups.count == 2 {
+            inheritedGroups = groups
+        } else {
+            let saved = self.solvedIDs
+            inheritedGroups = [false, true].map { OrbitProgress.inheritedOpen(duo: $0, saved: saved) }
+            userDefaults.set(inheritedGroups, forKey: Self.mapKey)
+        }
+        self.zenithComplete = userDefaults.bool(forKey: Self.zenithKey)
+        self.isOnboarded = userDefaults.bool(forKey: Self.firstLightKey)
+            || userDefaults.bool(forKey: Self.onboardedKey) || !self.solvedIDs.isEmpty
         self.hasShownExitHint = userDefaults.bool(forKey: Self.exitHintShownKey)
 
         configureCallbacks()
     }
 
     // MARK: - Pairing & Lifecycle
+
+    private static let letterKey = "orbit.fold.letter.v2"
+    var letter = StarLetter(round:UUID())
+    var outside = OutsideRun()
+    var gravity = GravityRun()
+    var skyMemory = SkyMemory()
+    private(set) var loosePlane: PaperFlight?
+
+    func throwPlane(from point: CGPoint, dx: Double, edge: Double, projected: Double) {
+        guard activePuzzleID == "paper-plane", !isSolved, !outside.done,
+              PaperFlight.launched(from:point,dx:dx,edge:edge,projected:projected) else { return }
+        let flight = PaperFlight(start:ProcessInfo.processInfo.systemUptime)
+        markAlignment()
+        exitPuzzle()
+        loosePlane = flight
+    }
+
+    func catchPlane(_ flight: PaperFlight) {
+        guard loosePlane == flight, activePuzzleID == nil, !exploringTogether else { return }
+        enterPuzzle("paper-plane")
+        // Let the ordinary hold, save and completion paths own the award.
+        if activePuzzleID == "paper-plane" { outside.done = true }
+    }
+
+    func outsideScene(_ phase: ScenePhase) {
+        guard let puzzle = activePuzzle as? OutsidePuzzle, puzzle.mode == .solo, !isSolved else { return }
+        if phase != .active && puzzle.id == FirstLight.id { outside.lock.release() }
+        if puzzle.id == "afterimage" {
+            outside.revealed = phase != .active
+            if outside.revealed { outside.seen = true }
+        }
+        guard startHardwareLoop else { return }
+        if phase != .active {
+            stopLoop()
+            sensorHub.deactivateAll()
+        } else if loopTask == nil {
+            var inputs = puzzle.requiredCapabilities
+            if needsMicrophone { inputs.remove(.microphone) }
+            sensorHub.activate(inputs)
+            startEvaluationLoop()
+        }
+    }
+
+    var metaRun = MetaRun(round: UUID())
+
+    func metaPhase(_ phase: ScenePhase, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard let meta = activePuzzle as? MetaPuzzle, !isSolved else { return }
+        if meta == .dormancy {
+            let before = metaRun.growth
+            metaRun.phase(phase, at: now)
+            if startHardwareLoop && metaRun.result == .early && metaRun.growth > before {
+                hapticEngine.playStageTick()
+            }
+        }
+        guard startHardwareLoop else { return }
+        if phase != .active { stopLoop() }
+        else if loopTask == nil { startEvaluationLoop() }
+    }
 
     private var preferenceRun: PreferenceRun?
 
@@ -139,16 +332,37 @@ final class PuzzleEngine {
 
     private(set) var exploringTogether = false
     private(set) var needsMicrophone = false
+    private var peerMissing: SensorCapability = []
+    private var lastPeer: String?
+    private var interrupted: InterruptedRound?
+    private var peerPrevious: UUID?
+    @ObservationIgnored private let tone = OrbitTone()
+    @ObservationIgnored private var guidance = OrbitGuidance()
+    private(set) var guidanceBonus = 0
+    private(set) var solveStreak = 0
+    @ObservationIgnored private var lastWarmthBucket = 0
     var peerUWB: Bool?
     var sensorNotice: String?
     var waitingForPeer = false
+    @ObservationIgnored private var pendingTouch: (id: String, stage: Int, round: UUID)?
+
+    func submitTouch(id: String, stage: Int) {
+        guard id == activePuzzleID, (activePuzzle as? NovaPuzzle)?.handsOn == true,
+              !isSolved, sessionState.stage == stage else { return }
+        pendingTouch = (id, stage, roundID)
+    }
+
     private(set) var roundID = UUID()
     private var lastRemoteTime: TimeInterval = 0
     private var lastSyncTime: TimeInterval = 0
 
     func exploreTogether() {
+        discoveryIssue = nil
         exploringTogether = true
-        if startHardwareLoop && !isSimulatorOverrideEnabled { multipeer.start() }
+        if startHardwareLoop && !isSimulatorOverrideEnabled {
+            if multipeer.connectionState == .searching { multipeer.stop() }
+            multipeer.start()
+        }
     }
 
     func chooseStar(_ id: String) {
@@ -173,6 +387,8 @@ final class PuzzleEngine {
     }
 
     func stopPairing() {
+        interrupted = nil
+        discoveryIssue = nil
         exploringTogether = false
         loopTask?.cancel()
         loopTask = nil
@@ -185,6 +401,16 @@ final class PuzzleEngine {
     }
 
     func canPlay(_ puzzle: any CoopPuzzle) -> Bool {
+        // The key also responds to drag and VoiceOver without Core Motion.
+        if puzzle.id == FirstLight.id { return true }
+        if startHardwareLoop && !isSimulatorOverrideEnabled {
+            let role: PlayerRole = puzzle.mode == .solo ? .alpha : localRole
+            guard sensorHub.missingHardware.isDisjoint(with: puzzle.requiredCapabilities(for: role)) else { return false }
+            if puzzle.mode == .coop {
+                let other: PlayerRole = role == .alpha ? .beta : .alpha
+                guard peerMissing.isDisjoint(with: puzzle.requiredCapabilities(for: other)) else { return false }
+            }
+        }
         let hardwareAvailable = !puzzle.requiredCapabilities.requiresUWB || (supportsUWB && (peerUWB == true || (!startHardwareLoop && peerUWB == nil))) || isSimulatorOverrideEnabled
         switch puzzle.mode {
         case .solo:
@@ -199,33 +425,72 @@ final class PuzzleEngine {
         hapticEngine.playLockedThud()
     }
 
+    func playTapRecoil() {
+        hapticEngine.playTapRecoil()
+        playTone(.tapRecoil)
+    }
+
+    func playLightLock(index: Int) {
+        hapticEngine.playLightLock(index: index)
+        playTone(.lightLock(index: index))
+    }
+
+    func playConstellationChord() {
+        hapticEngine.playCrownBurst()
+        if startHardwareLoop, !isSimulatorOverrideEnabled,
+           userDefaults.object(forKey: "orbit.sound") as? Bool != false {
+            tone.play(cue: .constellationCrown)
+        }
+    }
+
+    @discardableResult
+    func unlockHint(_ tier: HintTier, for puzzleID: String) -> HintUnlockResult {
+        let result = hintLedger.unlock(tier, for: puzzleID)
+        if case .spentSparkles = result {
+            persistHintLedger()
+            hapticEngine.playLightLock(index: tier.rawValue - 1)
+        } else if case .freeFallbackHold = result {
+            persistHintLedger()
+            hapticEngine.playStageTick()
+        }
+        return result
+    }
+
+    private func loadHintLedger() {
+        if let data = userDefaults.data(forKey: Self.hintLedgerKey),
+           let decoded = try? JSONDecoder().decode(HintSparkleLedger.self, from: data) {
+            hintLedger = decoded
+        }
+    }
+
+    private func persistHintLedger() {
+        if let data = try? JSONEncoder().encode(hintLedger) {
+            userDefaults.set(data, forKey: Self.hintLedgerKey)
+        }
+    }
+
     // MARK: - Onboarding & Exit Hint
 
-    func beginOnboardingMotion() {
-        if startHardwareLoop { startEvaluationLoop() }
-        sensorHub.activate(.motion)
-        hapticEngine.prepare()
+    func beginFirstLight(replay: Bool = false) {
+        guard activePuzzleID == nil, !isOnboarded || replay else { return }
+        if exploringTogether { stopPairing() }
+        // Opening the real level is enough. Leaving early always goes to the map.
+        completeOnboarding(skipped:true)
+        enterPuzzle(FirstLight.id)
+        isOpening = activePuzzleID == FirstLight.id && !replay
     }
 
-    func endOnboardingMotion() {
-        if activePuzzle == nil { stopLoop() }
-        sensorHub.deactivate(.motion)
-        hapticEngine.stopContinuous()
-    }
-
-    func updateOnboardingHaptic(_ progress: Double) {
-        hapticEngine.updateProgress(progress)
-    }
-
-    func completeOnboarding() {
+    func completeOnboarding(skipped: Bool = false) {
+        welcomeStar = !skipped && solvedIDs.isEmpty
         isOnboarded = true
         userDefaults.set(true, forKey: Self.onboardedKey)
-        if activePuzzle == nil { stopLoop() }
-        sensorHub.deactivate(.motion)
-        hapticEngine.playSolveSnap()
+        userDefaults.set(true, forKey: Self.firstLightKey)
     }
 
     func resetOnboarding() {
+        if activePuzzleID != nil { exitPuzzle() }
+        welcomeStar = false
+        userDefaults.removeObject(forKey: Self.firstLightKey)
         isOnboarded = false
         hasShownExitHint = false
         userDefaults.removeObject(forKey: Self.onboardedKey)
@@ -245,7 +510,35 @@ final class PuzzleEngine {
 
         if puzzle.mode == .solo && connectionState != .idle { stopPairing() }
         if puzzle.mode == .coop && broadcast && !isHost && !isSimulatorOverrideEnabled { return }
+        loosePlane = nil
+        welcomeStar = false
+        isOpening = false
+        tone.stop()
+        interrupted = nil
+        guidance = OrbitGuidance()
+        guidanceBonus = 0
+        lastWarmthBucket = 0
+        pendingTouch = nil
         roundID = round
+        outside = OutsideRun()
+        gravity = GravityRun()
+        if id == "fold" {
+            // Files may briefly suspend the guest or the player may open the
+            // letter tomorrow. A new visit must not invalidate their export.
+            let saved = userDefaults.string(forKey:Self.letterKey).flatMap(UUID.init(uuidString:))
+            let seal = saved ?? round
+            letter = StarLetter(round:seal)
+            userDefaults.set(seal.uuidString,forKey:Self.letterKey)
+        }
+        if puzzle.mode == .solo {
+            outside.done = skyMemory.visit(id)
+            if id == "keystone" {
+                outside.done = skyMemory.foundSeal
+                skyMemory.seekingSeal = !outside.done
+                skyMemory.foundSeal = false
+            }
+        }
+        if puzzle is MetaPuzzle { metaRun = MetaRun(round: round) }
         lastRemoteTime = 0
         lastSyncTime = 0
         remoteTelemetry = TelemetryPacket()
@@ -255,6 +548,8 @@ final class PuzzleEngine {
         preferenceRun = nil
         appearanceSample = nil
         localTelemetry.settingsStep = 0
+        coverGuide = CoverGuide()
+        hapticEngine.stopCover()
         activePuzzleID = id
         holdTimer = HoldTimer(holdDuration: puzzle.holdDuration)
         sessionState = PuzzleSessionState(stageCount: puzzle.stageCount)
@@ -292,7 +587,15 @@ final class PuzzleEngine {
         waitingForPeer = false
         sensorNotice = nil
         needsMicrophone = false
+        if activePuzzleID == "power-cycle" && !outside.closeTapped { skyMemory.exits = 0 }
+        if isOpening {
+            welcomeStar = isSolved && !solvedIDs.contains("pendulum")
+            isOpening = false
+        }
         let previousMode = activePuzzle?.mode
+        pendingTouch = nil
+        coverGuide = CoverGuide()
+        hapticEngine.stopCover()
         activePuzzleID = nil
         progress = 0.0
         closeness = 0.0
@@ -319,6 +622,17 @@ final class PuzzleEngine {
 
     func tick(deltaTime: TimeInterval) {
         if isSolved { return }
+        defer {
+            if let puzzle = activePuzzle { updateCoverGuide(puzzle, dt:deltaTime) }
+            if let puzzle = activePuzzle, startHardwareLoop, !isSolved, !waitingForPeer,
+               !isOccluded, !needsMicrophone, sensorNotice == nil, !isSimulatorOverrideEnabled {
+                let values = cues(for: puzzle).map { $0.value }
+                let tick = guidance.sample(values, stage: sessionState.stage, closeness: closeness,
+                                           holding: progress > 0, dt: deltaTime)
+                if guidanceBonus != guidance.bonus { guidanceBonus = guidance.bonus }
+                if tick && !usesCoverGuide { hapticEngine.playStageTick(); playTone(.nudge) }
+            }
+        }
         if !isSimulatorOverrideEnabled {
             localTelemetry = sensorHub.currentTelemetry(
                 senderID: multipeer.localPeerIDString,
@@ -329,10 +643,31 @@ final class PuzzleEngine {
 
         // Solo puzzles evaluate entirely locally without requiring a peer or broadcasting SyncPacket.
         if let puzzle = activePuzzle, puzzle.mode == .solo {
-            guard !isSolved else { return }
+            guard !isSolved, sensorNotice == nil else { return }
             if startHardwareLoop && !isSimulatorOverrideEnabled && puzzle.requiredCapabilities.contains(.microphone)
                 && !sensorHub.microphoneReady { return }
             var soloTelemetry = isSimulatorOverrideEnabled ? simulatedAlphaTelemetry : localTelemetry
+            if puzzle is OutsidePuzzle {
+                let priorPulse = outside.pulse
+                let wasAligned = outside.aligned(puzzle.id)
+                outside.advance(puzzle.id,soloTelemetry,dt:min(0.15,deltaTime))
+                if puzzle.id == FirstLight.id && outside.step != outside.lock.feedback {
+                    outside.step = outside.lock.feedback
+                    if startHardwareLoop && !outside.done { hapticEngine.playStageTick() }
+                }
+                if startHardwareLoop && !outside.done &&
+                    ((outside.pulse && !priorPulse) || (!wasAligned && outside.aligned(puzzle.id))) {
+                    hapticEngine.playStageTick()
+                }
+                soloTelemetry.localGesture = outside.done
+            }
+            if puzzle is MetaPuzzle { soloTelemetry.localGesture = metaRun.result == .complete }
+            if let event = pendingTouch {
+                pendingTouch = nil
+                if event.id == puzzle.id && event.stage == sessionState.stage && event.round == roundID {
+                    soloTelemetry.localGesture = true
+                }
+            }
             if let setting = puzzle as? SettingsPuzzle, let appearance = appearanceSample {
                 let sample = PreferenceSample(dark: appearance.dark, type: appearance.type,
                                               power: soloTelemetry.isLowPowerMode,
@@ -344,6 +679,7 @@ final class PuzzleEngine {
                 if sessionState.stage < soloTelemetry.settingsStep {
                     sessionState.stage = soloTelemetry.settingsStep
                     hapticEngine.playStageTick()
+                    playTone(.stage(sessionState.stage))
                 }
             }
             let previousStage = sessionState.stage
@@ -356,8 +692,9 @@ final class PuzzleEngine {
                 state: &nextState
             )
             sessionState = nextState
-            if nextState.stage > previousStage {
+            if nextState.stage > previousStage && !usesCoverGuide {
                 hapticEngine.playStageTick()
+                playTone(.stage(nextState.stage))
             }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
             return
@@ -365,12 +702,19 @@ final class PuzzleEngine {
 
         if connectionState == .connected {
             if let puzzle = activePuzzle, startHardwareLoop && !isSimulatorOverrideEnabled {
-                localTelemetry.inputReady = !puzzle.requiredCapabilities(for: localRole).contains(.microphone)
-                    || sensorHub.microphoneReady
+                localTelemetry.inputReady = sensorNotice == nil && (!puzzle.requiredCapabilities(for: localRole).contains(.microphone)
+                    || sensorHub.microphoneReady)
             }
             localTelemetry.roundID = roundID
             localTelemetry.timestamp = ProcessInfo.processInfo.systemUptime
-            multipeer.sendTelemetry(localTelemetry)
+            if let activePuzzle {
+                var packet = localTelemetry.shared(for: activePuzzle.requiredCapabilities(for: localRole))
+                if activePuzzle is OutsidePuzzle {
+                    localTelemetry.playControl = outside.choice
+                    packet.playControl = outside.choice
+                }
+                multipeer.sendTelemetry(packet)
+            }
             waitingForPeer = !isSimulatorOverrideEnabled && (!localTelemetry.inputReady || !remoteTelemetry.inputReady || lastRemoteTime == 0 ||
                 ProcessInfo.processInfo.systemUptime - lastRemoteTime > 0.65)
         }
@@ -381,6 +725,11 @@ final class PuzzleEngine {
 
         guard isSimulatorOverrideEnabled || connectionState == .connected else { return }
         if waitingForPeer && !isSolved {
+            if activePuzzle is FieldPuzzle || activePuzzle is NovaPuzzle { sessionState.stageElapsed = 0 }
+            if activePuzzle is OutsidePuzzle {
+                sessionState = PuzzleSessionState(stageCount: activePuzzle?.stageCount ?? 1)
+                outside.choice = 0
+            }
             holdTimer.reset()
             progress = 0
             closeness = 0
@@ -396,8 +745,9 @@ final class PuzzleEngine {
                 state: &nextState
             )
             sessionState = nextState
-            if nextState.stage > previousStage {
+            if nextState.stage > previousStage && !usesCoverGuide {
                 hapticEngine.playStageTick()
+                playTone(.stage(nextState.stage))
             }
             applyEvaluationStep(puzzle: puzzle, evaluation: evaluation, deltaTime: deltaTime)
         }
@@ -442,18 +792,65 @@ final class PuzzleEngine {
         isSolved = nowSolved
 
         if !wasSolved && stepResult.isSolved {
-            finishCapture()
-            solvedIDs.insert(puzzle.id)
+            if puzzle.id == "fold" { userDefaults.removeObject(forKey:Self.letterKey) }
+            if puzzle.id == "silhouette" { skyMemory.finishedRoute = true }
+            if puzzle.id == "keyhole" && skyMemory.seekingSeal { skyMemory.foundSeal = true }
+            let isNewSolve = solvedIDs.insert(puzzle.id).inserted
+            if isNewSolve {
+                solveStreak += 1
+                hintLedger.awardStarSolve(puzzle.id)
+            }
             persistSolvedIDs()
-            hapticEngine.playSolveSnap()
+            let crown = isNewSolve && completedConstellation(containing: puzzle)
+            if crown {
+                let ids = Orbit.levels(puzzle.mode == .coop).map(\.id)
+                if let idx = ids.firstIndex(of: puzzle.id) {
+                    let key = "\(puzzle.mode.rawValue)-\(idx / 3)"
+                    hintLedger.awardConstellationCrown(key)
+                }
+            }
+            if isNewSolve { persistHintLedger() }
+            finishCapture(completedCrown: crown)
+            if crown {
+                hapticEngine.playCrownBurst()
+            } else {
+                hapticEngine.playSolveSnap()
+            }
         } else if stepResult.didEnterOcclusion {
             hapticEngine.playOcclusionTremor()
-        } else if !nowSolved {
+        } else if !nowSolved && !usesCoverGuide {
+            let bucket = Self.warmthBucket(for: closeness)
+            if progress <= 0.01 {
+                if bucket > lastWarmthBucket {
+                    hapticEngine.playWarmthDetent(level: bucket)
+                    lastWarmthBucket = bucket
+                } else if closeness < 0.40 {
+                    lastWarmthBucket = 0
+                }
+            }
             hapticEngine.updateProgress(progress)
         }
     }
 
-    private func finishCapture() {
+    private func playTone(_ cue: OrbitTone.Cue) {
+        guard let puzzle = activePuzzle, startHardwareLoop, !isSimulatorOverrideEnabled,
+              userDefaults.object(forKey: "orbit.sound") as? Bool != false,
+              puzzle.requiredCapabilities.isDisjoint(with: [.screenAndVolume, .microphone]) else {
+            return
+        }
+        tone.play(cue: cue)
+    }
+
+    private func completedConstellation(containing puzzle: any CoopPuzzle) -> Bool {
+        let ids = Orbit.levels(puzzle.mode == .coop).map(\.id)
+        guard let idx = ids.firstIndex(of: puzzle.id) else { return false }
+        let start = (idx / 3) * 3
+        let trio = ids.dropFirst(start).prefix(3)
+        return trio.count == 3 && trio.allSatisfy { solvedIDs.contains($0) }
+    }
+
+    private func finishCapture(completedCrown: Bool = false) {
+        playTone(.solve(streak: max(0, solveStreak - 1), crown: completedCrown))
         stopLoop()
         sensorHub.deactivateAll()
         uwbManager.stopSession()
@@ -497,13 +894,20 @@ final class PuzzleEngine {
         partnerHoveredPuzzleID = packet.hostHoveredPuzzleID
 
         if !wasSolved && packet.isSolved {
-            finishCapture()
-            hapticEngine.playSolveSnap()
-        } else if packet.stage > previousStage {
+            let crown = activePuzzle.map { completedConstellation(containing: $0) } ?? false
+            solveStreak += 1
+            finishCapture(completedCrown: crown)
+            if crown {
+                hapticEngine.playCrownBurst()
+            } else {
+                hapticEngine.playSolveSnap()
+            }
+        } else if packet.stage > previousStage && !usesCoverGuide {
             hapticEngine.playStageTick()
+            playTone(.stage(packet.stage))
         } else if !wasOccluded && packet.isOccluded {
             hapticEngine.playOcclusionTremor()
-        } else if !packet.isSolved {
+        } else if !packet.isSolved && !usesCoverGuide {
             hapticEngine.updateProgress(packet.progress)
         }
     }
@@ -530,13 +934,22 @@ final class PuzzleEngine {
 
     func resetSolvedProgress() {
         if activePuzzle != nil { exitPuzzle() }
+        inheritedGroups = [4, 4]
+        userDefaults.set(inheritedGroups, forKey: Self.mapKey)
+        skyMemory = SkyMemory()
+        loosePlane = nil
         solvedIDs.removeAll()
+        solveStreak = 0
+        lastWarmthBucket = 0
+        zenithComplete = false
+        userDefaults.removeObject(forKey: Self.zenithKey)
         isSolved = false
         progress = 0.0
         closeness = 0.0
         sessionState = PuzzleSessionState()
         holdTimer.reset()
         userDefaults.removeObject(forKey: Self.solvedIDsKey)
+        userDefaults.removeObject(forKey: Self.letterKey)
     }
 
     func updateDeterministicRole(localPeerID: String, remotePeerID: String) {
@@ -563,13 +976,44 @@ final class PuzzleEngine {
         }
     }
 
+    private func advertiseReadiness() {
+        multipeer.sendCapabilities(supportsUWB)
+        let previous = interrupted.flatMap { saved in
+            saved.matches(saved.round, peer: lastPeer, now: ProcessInfo.processInfo.systemUptime) ? saved.round : nil
+        }
+        multipeer.sendReadiness(sensorHub.missingHardware, previous: previous)
+    }
+
+    private func retryInterruptedPuzzle() {
+        guard isHost, activePuzzle == nil, peerUWB != nil, let saved = interrupted,
+              saved.matches(peerPrevious, peer: lastPeer, now: ProcessInfo.processInfo.systemUptime)
+        else { return }
+        // Fresh round prevents stale packets or old microphone consent carrying over.
+        enterPuzzle(saved.puzzle)
+    }
+
     private func configureCallbacks() {
-        sensorHub.onIssue = { [weak self] message in self?.sensorNotice = message }
+        multipeer.onDiscoveryFailure = { [weak self] reason in
+            guard let self, self.exploringTogether else { return }
+            self.discoveryIssue = reason
+        }
+        multipeer.onReadiness = { [weak self] missing, previous in
+            guard let self, self.connectionState == .connected else { return }
+            self.peerMissing = missing
+            self.peerPrevious = previous
+            self.retryInterruptedPuzzle()
+        }
+        sensorHub.onIssue = { [weak self] message in
+            guard let self, self.activePuzzle != nil, !self.isSolved else { return }
+            self.sensorNotice = message
+            if self.connectionState == .connected { self.advertiseReadiness() }
+        }
         multipeer.onCapabilities = { [weak self] supported in
             guard let self, self.connectionState == .connected else { return }
             let first = self.peerUWB == nil
             self.peerUWB = supported
-            if first { self.multipeer.sendCapabilities(self.supportsUWB) }
+            if first { self.advertiseReadiness() }
+            self.retryInterruptedPuzzle()
         }
         multipeer.onConnectionStateChanged = { [weak self] state, role in
             guard let self else { return }
@@ -581,8 +1025,17 @@ final class PuzzleEngine {
                 self.localRole = .alpha
             }
             if state == .connected {
-                self.multipeer.sendCapabilities(self.supportsUWB)
+                self.lastPeer = self.multipeer.remoteID
+                self.advertiseReadiness()
             } else {
+                if wasConnected, self.exploringTogether, !self.isSolved,
+                   let puzzle = self.activePuzzle, puzzle.mode == .coop, let peer = self.lastPeer {
+                    self.interrupted = InterruptedRound(puzzle: puzzle.id, round: self.roundID,
+                                                        peer: peer, time: ProcessInfo.processInfo.systemUptime)
+                }
+                self.peerMissing = []
+                self.peerPrevious = nil
+                self.lastPeer = nil
                 self.peerUWB = nil
                 self.remoteTelemetry = TelemetryPacket()
                 if self.activePuzzle?.mode == .coop { self.exitPuzzle(broadcast: false) }
@@ -619,7 +1072,11 @@ final class PuzzleEngine {
                 guard self.activePuzzle == nil, PuzzleRegistry.puzzle(for: puzzleID)?.mode == .coop else { return }
                 // A serializes simultaneous choices. B only opens the acknowledged round.
                 if self.isHost { self.enterPuzzle(puzzleID) }
-                else { self.enterPuzzle(puzzleID, broadcast: false, round: round) }
+                else if let puzzle = PuzzleRegistry.puzzle(for: puzzleID), self.canPlay(puzzle) {
+                    self.enterPuzzle(puzzleID, broadcast: false, round: round)
+                } else {
+                    self.multipeer.sendSelectPuzzle(nil, round: round)
+                }
             } else if self.roundID == round {
                 self.exitPuzzle(broadcast: false)
             }

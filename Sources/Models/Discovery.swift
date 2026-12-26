@@ -93,7 +93,45 @@ struct DiscoveryInput {
     }
 
     func cues(for puzzle: any CoopPuzzle) -> [DiscoveryCue] {
-        if let field = puzzle as? FieldPuzzle { return field.targets.compactMap(fieldCue) }
+        if let bb = puzzle as? BlackboxPuzzle { return blackbox(bb) }
+        if let outside = puzzle as? OutsidePuzzle {
+            let icon = UIImage(systemName:outside.glyph) == nil ? "sparkle" : outside.glyph
+            return [Cue(icon, outside.action, state.phase, 1...1)]
+        }
+        if let meta = puzzle as? MetaPuzzle {
+            return [Cue(meta.glyph, meta.action, 0, 1...1)]
+        }
+        if let nova = puzzle as? NovaPuzzle {
+            return nova.gates(state).filter { $0.partner == (!first && nova.mode == .coop) }
+                .map { $0.cue(a,b,state) }
+        }
+        if let field = puzzle as? FieldPuzzle {
+            switch field.id {
+            case "sundial":
+                return [light(0.55...1), face(true), Cue("gyroscope", "arrow.clockwise", state.phase, 1...1)]
+            case "reserve": return [power(true), light(FieldPuzzle.reserveBand(a.batteryLevel))]
+            case "anchor":
+                if stage == 0 { return [charging()] }
+                if stage == 1 { return [Cue("powerplug", "arrow.down", a.isCharging ? 1 : 0, 0...0)] }
+                return [face(true), motion(0...0.075)]
+            case "mirror": return [roll((stage == 1) == first ? -0.85 ... -0.35 : 0.35...0.85)]
+            case "bookends": return stage == 0 ? [pitch(0.59...0.97)] : [face(false)]
+            case "right-angle": return (stage == 0) == first ? [face(true)] : [pitch(1.29...1.6)]
+            case "twins":
+                let match = around(Double(other.screenBrightness), 0.065)
+                if stage == 0 { return [light(match)] }
+                let destination = state.markerA > 0.5 ? 0...(state.markerA - 0.32) : (state.markerA + 0.32)...1
+                return [light(destination), light(match)]
+            case "port": return [roll(stage == 0 ? -1.64 ... -0.52 : 0.42...1.65), pitch(-1.09...1.09)]
+            case "keystone":
+                let stars = FieldPuzzle.stars
+                let i = stars.indices.first { state.counter & (1 << $0) == 0 } ?? 0
+                return [roll(around(Double(stars[i].x), 0.11)), pitch(around(Double(stars[i].y), 0.11))]
+            case "blackout" where stage == 1: return [light(0.4...1), volume(0...0.08)]
+            case "eclipse" where stage == 1: return [cover(false, "arrow.up")]
+            default: return field.targets.compactMap(fieldCue)
+            }
+        }
         if let settings = puzzle as? SettingsPuzzle { return switches(settings) }
         if let solo = puzzle as? KineticSoloPuzzle { return kinetic(solo.mechanic) }
         if let duo = puzzle as? KineticCoopPuzzle { return together(duo.mechanic) }
@@ -215,6 +253,95 @@ struct DiscoveryInput {
             if stage >= 2 { cues.append(motion(0...0.07)) }
             return cues
         case .crescendo: return [mic(stage == 0 ? -65 ... -40 : stage == 1 ? -34 ... -18 : -18...0)]
+        }
+    }
+
+    private func blackbox(_ p: BlackboxPuzzle) -> [Cue] {
+        switch p {
+        case .plumbTriad:
+            return stage == 0 ? [face(true)] : stage == 1 ? [roll(1.1...1.65)] : [face(false)]
+        case .fourWinds:
+            let quarter = Double(min(3, stage)) * .pi / 2
+            return [rotation(a.yaw, quarter)]
+        case .threeVoices:
+            return [volume(stage == 0 ? 0...0.05 : stage == 1 ? 0.94...1 : 0.38...0.62)]
+        case .solstice:
+            return [light(stage == 0 ? 0...0.08 : stage == 1 ? 0.92...1 : 0.40...0.60)]
+        case .hushAndRoar:
+            return [mic(stage == 0 ? -42 ... -24 : stage == 1 ? -18...0 : -65 ... -46)]
+        case .thermalLift:
+            return stage == 0 ? [motion(0...0.045)] : stage == 1 ? [motion(1.15...1.3)] : [pitch(0.95...1.6)]
+        case .passTheLight:
+            return stage >= 2 ? [roll(-0.22...0.22)] : [roll(first ? 0.38...1.65 : -1.65 ... -0.38)]
+        case .oppositeWorlds:
+            return [volume(stage == 0 ? (first ? 0.66...0.84 : 0.16...0.34)
+                         : stage == 1 ? (first ? 0.22...0.40 : 0.72...0.90)
+                         : (first ? 0.73...0.89 : 0.36...0.52))]
+        case .ghostFlip:
+            return stage == 0 ? [face(true), motion(0.35...1.3)] : stage == 1 ? [face(false)] : [face(true)]
+        case .levelSpirit:
+            return stage == 0 ? [face(true)] : stage == 1 ? [roll(-1.65 ... -1.0)] : [roll(1.0...1.65)]
+        case .pendulumArc:
+            return stage == 1 ? [roll(0.75...1.65)] : [roll(-1.65 ... -0.75)]
+        case .freefallCatch:
+            return stage == 0 ? [pitch(1.05...1.6)] : stage == 1 ? [motion(1.2...1.8)] : [motion(0...0.05)]
+        case .twilightDial:
+            return stage == 0 ? [light(0...0.25), volume(0...0.25)]
+                 : stage == 1 ? [light(0...0.25), volume(0.75...1)]
+                 : stage == 2 ? [light(0.75...1), volume(0...0.25)]
+                 : [light(0.75...1), volume(0.75...1)]
+        case .powerTriad:
+            return stage == 0 ? [power(true)] : stage == 1 ? [power(false)] : [power(false), charging()]
+        case .decibelLadder:
+            return [mic(stage == 0 ? -42 ... -28 : stage == 1 ? -27.5 ... -16 : -15.5...0)]
+        case .blinkCode:
+            return [cover(true)]
+        case .shadowHold:
+            return stage == 0 ? [cover(true), face(true)]
+                 : stage == 1 ? [cover(true), roll(0.85...1.65)]
+                 : [cover(false, "arrow.up"), face(true)]
+        case .lodestone:
+            return [magnet(stage == 0 ? 115...220 : stage == 1 ? 0...65 : 140...250)]
+        case .shutterTrio:
+            return stage == 0 ? [pitch(0.95...1.6), screenshot()]
+                 : stage == 1 ? [roll(0.85...1.65), screenshot()]
+                 : [face(true), screenshot()]
+        case .hideAndSeek:
+            return [Cue("lock.fill", "eye.slash", local.isLockedOrBackgrounded ? 1 : 0, 1...1)]
+        case .silentEclipse:
+            return stage == 0 ? [light(0...0.15)]
+                 : stage == 1 ? [volume(0...0.05)]
+                 : [light(0...0.15), volume(0...0.05), cover(true)]
+        case .elevatorShaft:
+            return stage == 0 ? [height(0.55)] : stage == 1 ? [height(-0.30)] : [face(true)]
+        case .heartbeatTap:
+            return [motion(0.35...1.2)]
+        case .northPole:
+            return stage == 0 ? [pitch(0.9...1.6)]
+                 : stage == 1 ? [rotation(a.yaw, 0)]
+                 : [pitch(0.9...1.6), rotation(a.yaw, 0), motion(0...0.06)]
+        case .mirrorTilt:
+            return stage == 0 ? [roll(-1.65 ... -0.70)]
+                 : stage == 1 ? [roll(-0.20...0.20)]
+                 : [roll(0.70...1.65)]
+        case .brightnessSeesaw:
+            return [light(stage == 0 ? (first ? 0...0.22 : 0.78...1)
+                        : stage == 1 ? 0.40...0.60
+                        : (first ? 0.78...1 : 0...0.22))]
+        case .duetWhisper:
+            return [mic(stage == 0 ? (first ? -24...0 : -65 ... -42)
+                      : stage == 1 ? (first ? -65 ... -42 : -24...0)
+                      : -24...0)]
+        case .powerRelay:
+            return [power(stage == 0 ? first : stage == 1 ? true : !first)]
+        case .backToBack:
+            return stage == 0 ? [roll(first ? -1.65 ... -0.65 : 0.65...1.65)]
+                 : stage == 1 ? [pitch(1.0...1.6)]
+                 : [face(false)]
+        case .blindVolume:
+            return stage == 0 ? (first ? [cover(true)] : [volume(0...0.08)])
+                 : stage == 1 ? (first ? [volume(0.88...1)] : [cover(true)])
+                 : [cover(false, "arrow.up"), volume(around(Double(other.outputVolume), 0.12))]
         }
     }
 }

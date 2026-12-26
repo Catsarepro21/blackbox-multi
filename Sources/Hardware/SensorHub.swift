@@ -39,6 +39,8 @@ final class SensorHub {
     private var brightnessObserver: NSObjectProtocol?
     private var volumeObservation: NSKeyValueObservation?
     private var systemEventObservers: [NSObjectProtocol] = []
+    private var audioSessionObservers: [NSObjectProtocol] = []
+    private var foregroundRefreshObserver: NSObjectProtocol?
     private var screenshotResetTask: Task<Void, Never>?
 
     // Telemetry state
@@ -60,6 +62,27 @@ final class SensorHub {
     private var didTakeScreenshot = false
     private var isScreenCaptured = false
     private var isLockedOrBackgrounded = false
+
+    lazy var missingHardware: SensorCapability = {
+        var missing: SensorCapability = []
+        if !motionManager.isDeviceMotionAvailable { missing.insert(.motion) }
+        if !motionManager.isMagnetometerAvailable { missing.insert(.magnetometer) }
+        if !CMAltimeter.isRelativeAltitudeAvailable() { missing.insert(.barometer) }
+        return missing
+    }()
+
+    // Sample already-delivered motion for drawing. Do not drain short audio peaks,
+    // refresh system settings or send extra packets on each display frame.
+    func visualPose(_ sample: TelemetryPacket) -> TelemetryPacket {
+        guard activeCapabilities.contains(.motion) else { return sample }
+        var pose = sample
+        pose.pitch = pitch
+        pose.roll = roll
+        pose.yaw = yaw
+        pose.gravityZ = gravityZ
+        pose.userAccelerationMagnitude = userAccelerationMagnitude
+        return pose
+    }
 
     func activate(_ capabilities: SensorCapability) {
         for capability in capabilities.individualCapabilities {
@@ -104,9 +127,11 @@ final class SensorHub {
     ) -> TelemetryPacket {
         if activeCapabilities.contains(.batteryAndPower) {
             refreshBatteryAndPower()
+        ensureForegroundRefreshObserver()
         }
         if activeCapabilities.contains(.screenAndVolume) {
             refreshScreenAndVolume()
+        ensureForegroundRefreshObserver()
         }
         if activeCapabilities.contains(.systemEvents) {
             isScreenCaptured = currentScreen()?.isCaptured ?? false
@@ -216,7 +241,7 @@ final class SensorHub {
             CMMotionManager.availableAttitudeReferenceFrames().contains(.xMagneticNorthZVertical)
 
         if wantsMagnetometer && canUseCalibratedMag {
-            motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+            motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
             motionManager.startDeviceMotionUpdates(
                 using: .xMagneticNorthZVertical,
                 to: motionQueue
@@ -257,7 +282,7 @@ final class SensorHub {
             }
         } else {
             if wantsMotion && motionManager.isDeviceMotionAvailable {
-                motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+                motionManager.deviceMotionUpdateInterval = 1.0 / 60.0
                 motionManager.startDeviceMotionUpdates(to: motionQueue) { [weak self] data, _ in
                     guard let data else { return }
                     let attitude = data.attitude
@@ -303,7 +328,14 @@ final class SensorHub {
             onIssue?("This phone can’t measure changes in altitude.")
             return
         }
-        altimeter.startRelativeAltitudeUpdates(to: barometerQueue) { [weak self] data, _ in
+        altimeter.startRelativeAltitudeUpdates(to: barometerQueue) { [weak self] data, error in
+            if error != nil {
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeCapabilities.contains(.barometer) else { return }
+                    self.onIssue?("Altitude unavailable. Check Motion & Fitness access and reopen this star.")
+                }
+                return
+            }
             guard let data else { return }
             let altitude = data.relativeAltitude.doubleValue
             let pressure = data.pressure.doubleValue
@@ -375,6 +407,7 @@ final class SensorHub {
             engine.prepare()
             try engine.start()
             audioEngine = engine
+            installAudioRecoveryObservers(for: engine)
         } catch {
             onIssue?("Could not start the microphone.")
             inputNode.removeTap(onBus: 0)
@@ -409,6 +442,7 @@ final class SensorHub {
         micStartTask?.cancel()
         micStartTask = nil
 
+        removeAudioRecoveryObservers()
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
@@ -429,6 +463,7 @@ final class SensorHub {
     private func startProximity() {
         UIDevice.current.isProximityMonitoringEnabled = true
         guard UIDevice.current.isProximityMonitoringEnabled else {
+            missingHardware.insert(.proximity)
             onIssue?("The proximity sensor is unavailable on this device.")
             return
         }
@@ -491,6 +526,7 @@ final class SensorHub {
         }
         batteryObservers.removeAll()
         UIDevice.current.isBatteryMonitoringEnabled = false
+        cleanupForegroundRefreshObserverIfIdle()
     }
 
     // MARK: - Screen & Volume
@@ -537,6 +573,7 @@ final class SensorHub {
         if !activeCapabilities.contains(.microphone) {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
+        cleanupForegroundRefreshObserverIfIdle()
     }
 
     // MARK: - System Events
@@ -596,6 +633,7 @@ final class SensorHub {
         }
 
         systemEventObservers = [screenshotObs, capturedObs, resignObs, activeObs]
+        ensureForegroundRefreshObserver()
     }
 
     private func stopSystemEvents() {
@@ -609,6 +647,93 @@ final class SensorHub {
         didTakeScreenshot = false
         isScreenCaptured = false
         isLockedOrBackgrounded = false
+        cleanupForegroundRefreshObserverIfIdle()
+    }
+
+    // MARK: - Audio & Foreground Recovery
+
+    private func installAudioRecoveryObservers(for engine: AVAudioEngine) {
+        removeAudioRecoveryObservers()
+        let center = NotificationCenter.default
+
+        let interruptObs = center.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] notification in
+            let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let type = rawType.flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            Task { @MainActor [weak self] in
+                guard let self, self.activeCapabilities.contains(.microphone) else { return }
+                if type == .ended {
+                    self.restartMicrophoneCapture()
+                }
+            }
+        }
+
+        let configObs = center.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.activeCapabilities.contains(.microphone) else { return }
+                self.restartMicrophoneCapture()
+            }
+        }
+
+        audioSessionObservers = [interruptObs, configObs]
+    }
+
+    private func removeAudioRecoveryObservers() {
+        let center = NotificationCenter.default
+        for observer in audioSessionObservers {
+            center.removeObserver(observer)
+        }
+        audioSessionObservers.removeAll()
+    }
+
+    private func restartMicrophoneCapture() {
+        removeAudioRecoveryObservers()
+        if let engine = audioEngine {
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+            audioEngine = nil
+        }
+        microphoneReady = false
+        beginAudioCapture()
+    }
+
+    private func ensureForegroundRefreshObserver() {
+        guard foregroundRefreshObserver == nil else { return }
+        foregroundRefreshObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.activeCapabilities.contains(.screenAndVolume) {
+                    self.refreshScreenAndVolume()
+                }
+                if self.activeCapabilities.contains(.batteryAndPower) {
+                    self.refreshBatteryAndPower()
+                }
+                if self.activeCapabilities.contains(.systemEvents) {
+                    self.isScreenCaptured = self.currentScreen()?.isCaptured ?? false
+                }
+            }
+        }
+    }
+
+    private func cleanupForegroundRefreshObserverIfIdle() {
+        let needsRefresh = activeCapabilities.contains(.screenAndVolume)
+            || activeCapabilities.contains(.batteryAndPower)
+            || activeCapabilities.contains(.systemEvents)
+        if !needsRefresh, let observer = foregroundRefreshObserver {
+            NotificationCenter.default.removeObserver(observer)
+            foregroundRefreshObserver = nil
+        }
     }
 
     // MARK: - Utilities

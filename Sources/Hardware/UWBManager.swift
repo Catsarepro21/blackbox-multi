@@ -202,7 +202,9 @@ extension UWBManager: NISessionDelegate {
         let rawDirection = object.direction.map { Vector3D($0) }
         let isOccluded = (object.direction == nil)
 
+        let identity = ObjectIdentifier(session)
         Task { @MainActor [weak self] in
+            guard let current = self?.session, ObjectIdentifier(current) == identity else { return }
             self?.handleObjectUpdate(
                 distance: rawDistance,
                 direction: rawDirection,
@@ -212,13 +214,17 @@ extension UWBManager: NISessionDelegate {
     }
 
     nonisolated func sessionWasSuspended(_ session: NISession) {
+        let identity = ObjectIdentifier(session)
         Task { @MainActor [weak self] in
+            guard let current = self?.session, ObjectIdentifier(current) == identity else { return }
             self?.handleSessionSuspended()
         }
     }
 
     nonisolated func sessionSuspensionEnded(_ session: NISession) {
+        let identity = ObjectIdentifier(session)
         Task { @MainActor [weak self] in
+            guard let current = self?.session, ObjectIdentifier(current) == identity else { return }
             self?.handleSessionSuspensionEnded()
         }
     }
@@ -227,7 +233,9 @@ extension UWBManager: NISessionDelegate {
         _ session: NISession,
         didInvalidateWith error: Error
     ) {
+        let identity = ObjectIdentifier(session)
         Task { @MainActor [weak self] in
+            guard let current = self?.session, ObjectIdentifier(current) == identity else { return }
             self?.handleSessionInvalidated()
         }
     }

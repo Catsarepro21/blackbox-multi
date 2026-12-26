@@ -4,8 +4,10 @@ import Foundation
 @MainActor
 final class HapticEngine {
     private let supportsHaptics: Bool
+    private var enabled: Bool { supportsHaptics && (UserDefaults.standard.object(forKey: "orbit.haptics") as? Bool) != false }
     private var engine: CHHapticEngine?
     private var continuousPlayer: CHHapticAdvancedPatternPlayer?
+    private var coverPlayer: CHHapticPatternPlayer?
     private var isContinuousPlaying = false
     private var isEngineRunning = false
 
@@ -14,7 +16,7 @@ final class HapticEngine {
     }
 
     func prepare() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
 
         if engine == nil {
             do {
@@ -52,7 +54,7 @@ final class HapticEngine {
     }
 
     func updateProgress(_ progress: Double) {
-        guard supportsHaptics else { return }
+        guard enabled else { stopContinuous(); return }
 
         let clamped = min(max(progress, 0.0), 1.0)
         guard clamped > 0.01 else {
@@ -105,8 +107,49 @@ final class HapticEngine {
         }
     }
 
+    func stopCover() {
+        try? coverPlayer?.stop(atTime: CHHapticTimeImmediate)
+        coverPlayer = nil
+    }
+
+    func playCover(_ cue: CoverCue) {
+        guard enabled else { return }
+        stopContinuous()
+        stopCover()
+        prepare()
+        guard let engine, isEngineRunning else { return }
+
+        func pulse(_ intensity: Float, _ sharpness: Float, at time: Double = 0,
+                   duration: Double = 0) -> CHHapticEvent {
+            let parameters = [
+                CHHapticEventParameter(parameterID:.hapticIntensity,value:intensity),
+                CHHapticEventParameter(parameterID:.hapticSharpness,value:sharpness)
+            ]
+            if duration > 0 {
+                return CHHapticEvent(eventType:.hapticContinuous,parameters:parameters,
+                                     relativeTime:time,duration:duration)
+            }
+            return CHHapticEvent(eventType:.hapticTransient,parameters:parameters,relativeTime:time)
+        }
+        let events: [CHHapticEvent]
+        switch cue {
+        case .detected: events = [pulse(0.64,0.20)]
+        case .release: events = [pulse(0.91,0.73), pulse(1,0.94,at:0.082)]
+        case .accepted: events = [pulse(0.90,1)]
+        case .retry: events = [pulse(0.65,0.08,duration:0.16)]
+        }
+        do {
+            let pattern = try CHHapticPattern(events:events,parameters:[])
+            coverPlayer = try engine.makePlayer(with:pattern)
+            try coverPlayer?.start(atTime:CHHapticTimeImmediate)
+        } catch {
+            coverPlayer = nil
+            isEngineRunning = false
+        }
+    }
+
     func playStageTick() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 
@@ -129,7 +172,7 @@ final class HapticEngine {
     }
 
     func playLockedThud() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 
@@ -152,7 +195,7 @@ final class HapticEngine {
     }
 
     func playOcclusionTremor() {
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 
@@ -184,9 +227,10 @@ final class HapticEngine {
     }
 
     func playSolveSnap() {
+        stopCover()
         stopContinuous()
 
-        guard supportsHaptics else { return }
+        guard enabled else { return }
         prepare()
         guard let engine else { return }
 
@@ -227,6 +271,146 @@ final class HapticEngine {
         }
     }
 
+    func playStarSelect() {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+
+        let tap = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.42),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.72)
+            ],
+            relativeTime: 0.0
+        )
+        do {
+            let pattern = try CHHapticPattern(events: [tap], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
+    /// Precision safe-dial detent as closeness crosses 50% (1), 75% (2), and 90% (3).
+    func playWarmthDetent(level: Int) {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+
+        let clamped = max(1, min(3, level))
+        let intensity: Float = [0.26, 0.42, 0.58][clamped - 1]
+        let sharpness: Float = [0.36, 0.58, 0.78][clamped - 1]
+        let tick = CHHapticEvent(
+            eventType: .hapticTransient,
+            parameters: [
+                CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+            ],
+            relativeTime: 0.0
+        )
+        do {
+            let pattern = try CHHapticPattern(events: [tick], parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
+    /// Celebratory 3-pulse ascending burst when completing a 3-star constellation crown.
+    func playCrownBurst() {
+        stopCover()
+        stopContinuous()
+
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+
+        let pulses: [(Double, Float, Float)] = [
+            (0.00, 0.72, 0.65),
+            (0.09, 0.88, 0.82),
+            (0.18, 1.00, 0.96)
+        ]
+        let events = pulses.map { time, intensity, sharpness in
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                ],
+                relativeTime: time
+            )
+        }
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Ignore transient CoreHaptics playback errors on hardware transitions.
+        }
+    }
+
+    /// Playful double-tap recoil haptic when tapping a sensor-only puzzle canvas.
+    func playTapRecoil() {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+        let pulses: [(Double, Float, Float)] = [
+            (0.00, 0.42, 0.35),
+            (0.062, 0.30, 0.28)
+        ]
+        let events = pulses.map { time, intensity, sharpness in
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                ],
+                relativeTime: time
+            )
+        }
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
+    }
+
+    /// Crisp ascending lock-in tick when a partial light ignites on a multi-light puzzle.
+    func playLightLock(index: Int) {
+        guard enabled else { return }
+        prepare()
+        guard let engine else { return }
+        let step = min(3, max(0, index))
+        let intensity: Float = 0.62 + Float(step) * 0.11
+        let sharpness: Float = 0.55 + Float(step) * 0.12
+        let events = [
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)
+                ],
+                relativeTime: 0
+            ),
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: min(1.0, intensity + 0.15)),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: min(1.0, sharpness + 0.15))
+                ],
+                relativeTime: 0.055
+            )
+        ]
+        do {
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {}
+    }
+
     func stopContinuous() {
         if isContinuousPlaying {
             try? continuousPlayer?.stop(atTime: CHHapticTimeImmediate)
@@ -238,6 +422,7 @@ final class HapticEngine {
     // MARK: - Private Helpers
 
     private func handleEngineReset() {
+        coverPlayer = nil
         isEngineRunning = false
         isContinuousPlaying = false
         continuousPlayer = nil

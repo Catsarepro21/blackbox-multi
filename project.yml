@@ -17,23 +17,34 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - path: Resources/Assets.xcassets
+        type: file
+    settings:
+      base:
+        "SWIFT_OPTIMIZATION_LEVEL[sdk=iphoneos*]": "-O"
+        PRODUCT_BUNDLE_IDENTIFIER: com.blackboxmulti.BlackboxMulti
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     info:
       path: Resources/Info.plist
       properties:
-        CFBundleDisplayName: Blackbox Multi
+        CADisableMinimumFrameDurationOnPhone: true
+        CFBundleDisplayName: Orbit
         UILaunchScreen:
-          UIColorName: ""
+          UIColorName: LaunchBackground
+          UIImageName: LaunchMark
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSLocalNetworkUsageDescription: "Blackbox Multi uses the local network to automatically discover and pair with a nearby player's iPhone for two-player co-op puzzles."
+        NSLocalNetworkUsageDescription: "Orbit uses the local network to automatically discover and pair with a nearby player's iPhone for two-player co-op puzzles."
+        NSBluetoothAlwaysUsageDescription: "Orbit uses Bluetooth to find a nearby player when local network discovery is unavailable in Together."
         NSBonjourServices:
           - "_bbmulti._tcp"
-        NSNearbyInteractionUsageDescription: "Blackbox Multi uses Ultra Wideband spatial sensing to measure distance and direction between both iPhones during spatial puzzles."
-        NSMicrophoneUsageDescription: "Blackbox Multi uses the microphone to detect sound levels during acoustic co-op puzzles."
-        NSMotionUsageDescription: "Blackbox Multi uses motion, orientation, and barometer sensors to detect device tilt, movement, and altitude changes during physical puzzles."
+        NSNearbyInteractionUsageDescription: "Orbit uses Ultra Wideband spatial sensing to measure distance and direction between both iPhones during spatial puzzles."
+        NSMicrophoneUsageDescription: "Orbit measures sound levels for solo and shared sound puzzles. Audio is not saved."
+        NSMotionUsageDescription: "Orbit uses motion, orientation, and barometer sensors to detect device tilt, movement, and altitude changes during physical puzzles."
 
   BlackboxMultiTests:
     type: bundle.unit-test

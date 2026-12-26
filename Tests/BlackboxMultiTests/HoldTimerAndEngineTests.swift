@@ -134,8 +134,9 @@ final class HoldTimerAndEngineTests: XCTestCase {
             startHardwareLoop: false
         )
 
-        let alpha = TelemetryPacket(isCharging: true, screenBrightness: 0.95)
-        let beta = TelemetryPacket(isLowPowerMode: true, screenBrightness: 0.10)
+        var alpha = TelemetryPacket()
+        alpha.playControl = 2
+        let beta = TelemetryPacket()
         engine.applySimulatorOverride(enabled: true, alpha: alpha, beta: beta, uwb: .empty)
 
         engine.enterPuzzle("equivalent-exchange", broadcast: false)
@@ -143,7 +144,7 @@ final class HoldTimerAndEngineTests: XCTestCase {
         XCTAssertFalse(engine.isSolved)
         XCTAssertFalse(engine.isOccluded)
 
-        // EquivalentExchangePuzzle holdDuration is 1.2s; 20 ticks at 15 Hz = 1.333s
+        // The two piles are balanced after A sends two seeds.
         let dt = 1.0 / 15.0
         for _ in 0..<20 {
             engine.tick(deltaTime: dt)
@@ -244,7 +245,9 @@ final class HoldTimerAndEngineTests: XCTestCase {
         let soloPacket = TelemetryPacket(screenBrightness: 0.05, outputVolume: 0.95)
         engine.applySimulatorOverride(enabled: true, alpha: soloPacket)
 
-        // ContrastSoloPuzzle holdDuration is 1.2s; 20 ticks at 15 Hz = 1.333s
+        engine.tick(deltaTime: 1.0/15)
+        XCTAssertFalse(engine.isSolved)
+        engine.outside.done = true
         let dt = 1.0 / 15.0
         for _ in 0..<20 {
             engine.tick(deltaTime: dt)

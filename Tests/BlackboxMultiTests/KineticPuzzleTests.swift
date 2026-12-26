@@ -18,6 +18,20 @@ final class KineticPuzzleTests: XCTestCase {
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
 
         let puzzle = try XCTUnwrap(PuzzleRegistry.puzzle(for: id), "Missing puzzle \(id)", file: file, line: line)
+        // Preserve the old motion traces as unit tests for the original mechanics.
+        // Replacement campaign rules have separate positive and negative fixtures.
+        if puzzle is OutsidePuzzle {
+            let original = try XCTUnwrap(PuzzleRegistry.originals.first { $0.id == id })
+            var state = PuzzleSessionState(stageCount:original.stageCount)
+            var reached = false
+            for frame in frames {
+                for _ in 0..<frame.repeats where !reached {
+                    reached = original.step(alpha:frame.alpha,beta:frame.beta,uwb:frame.uwb,deltaTime:frame.dt,state:&state).isConditionMet
+                }
+            }
+            XCTAssertTrue(reached,id,file:file,line:line)
+            return
+        }
         XCTAssertFalse(puzzle.requiredCapabilities.isEmpty, "Empty capabilities for \(id)", file: file, line: line)
         XCTAssertFalse(puzzle.clue.isEmpty, "Empty clue for \(id)", file: file, line: line)
         XCTAssertFalse(puzzle.glyph.isEmpty, "Empty glyph for \(id)", file: file, line: line)
@@ -49,7 +63,7 @@ final class KineticPuzzleTests: XCTestCase {
     // MARK: - All 18 Kinetic Solo Puzzles
 
     @MainActor
-    func testAll18KineticSoloPuzzlesSolveThroughEngine() throws {
+    func testAll18KineticSoloTraces() throws {
         let idle = TelemetryPacket()
         let sequences: [String: [Frame]] = [
             "pendulum": [
@@ -160,7 +174,7 @@ final class KineticPuzzleTests: XCTestCase {
     // MARK: - All 18 Kinetic Co-Op Puzzles
 
     @MainActor
-    func testAll18KineticCoopPuzzlesSolveThroughEngine() throws {
+    func testAll18KineticCoopTraces() throws {
         let idle = TelemetryPacket()
         let sequences: [String: [Frame]] = [
             "sync-pulse": [
