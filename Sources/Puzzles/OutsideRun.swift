@@ -100,25 +100,25 @@ struct OutsideRun {
         copy.time += delta
         switch id {
         case "kite":
-            if sample.micDecibels > -36 { copy.value = min(1,value+delta*0.55) }
+            if sample.micDecibels > -40 { copy.value = min(1,value+delta*0.55) }
             else if !Self.kiteWindow.contains(value) { copy.value = max(0,value-delta*0.35) }
         case "firefly": if pressed { copy.value = min(1,value+delta/1.6) }
         case "hourglass": if latched { copy.value += delta }
-        case "solo-stillness": if latched { copy.value = min(1,value+delta/8) }
+        case "solo-stillness": if latched { copy.value = min(1,value+delta/5) }
         case "umbilical": if latched { copy.value = (value+delta/6).truncatingRemainder(dividingBy:1) }
         default: break
         }
         return copy
     }
     // The same windows drive the artwork, tactile cues and scoring.
-    static let flipWindow = 2.65...4.25
-    static let kiteWindow = 0.55...0.85
+    static let flipWindow = 2.40...4.60
+    static let kiteWindow = 0.48...0.88
     static let plugWindow = 0.44...0.77
-    static let swingEdge = 0.74
+    static let swingEdge = 0.68
     var swing: Double { sin(time*2) }
     var swingSide: Int { abs(swing) < Self.swingEdge ? 0 : (swing < 0 ? -1 : 1) }
     var echoTime: Double { time.truncatingRemainder(dividingBy:5) }
-    func echoOpen(_ index: Int) -> Bool { abs(echoTime-2.7-Double(index)) < 0.42 }
+    func echoOpen(_ index: Int) -> Bool { abs(echoTime-2.7-Double(index)) < 0.50 }
 
     mutating func catchLight(_ point: CGPoint, at now: Double? = nil) {
         let delta = now.map { min(0.08,max(0,$0-sampledAt)) } ?? 0
@@ -177,7 +177,7 @@ struct OutsideRun {
     mutating func strike(at now: Double) {
         let gap = now-last
         last = now
-        step = (0.82...1.18).contains(gap) ? step+1 : 1
+        step = (0.76...1.24).contains(gap) ? step+1 : 1
         done = step >= 3
     }
 
@@ -200,7 +200,7 @@ struct OutsideRun {
         case "switch-reserve":
             if a.isLowPowerMode { seen = true }
         case "kite":
-            let wind = a.micDecibels > -36
+            let wind = a.micDecibels > -40
             if wind { value = min(1,value+dt*0.55); mark = 0 }
             else {
                 if Self.kiteWindow.contains(value) {
@@ -215,7 +215,7 @@ struct OutsideRun {
         case "incline":
             if latched {
                 value = (a.pitch-mark)/0.524
-                done = abs(value-1) < 0.13
+                done = abs(value-1) < 0.18
             }
         case "coin-flip":
             guard choice != 0 else { return }
@@ -223,8 +223,8 @@ struct OutsideRun {
             if latched && a.gravityZ < -0.75 { step += 1; latched = false }
             done = step >= choice
         case "solo-stillness":
-            if shake > 0.08 || a.gravityZ > -0.9 { mark = time }
-            value = latched ? min(1,(time-mark)/8) : 0
+            if shake > 0.12 || a.gravityZ > -0.9 { mark = time }
+            value = latched ? min(1,(time-mark)/5) : 0
             done = value >= 1
         case "hourglass":
             if a.pitch < -0.95 && !latched { latched = true; mark = time; wrong = false }
@@ -252,7 +252,7 @@ struct OutsideRun {
         case "echo-clap":
             let beat = time.truncatingRemainder(dividingBy:5)
             if beat < 0.3 { step = 0 }
-            let loud = a.micDecibels > -25
+            let loud = a.micDecibels > -30
             if loud && !latched {
                 if echoOpen(0) { step = 1 }
                 if step == 1 && echoOpen(1) { done = true }

@@ -12,6 +12,11 @@ struct LevelScreen: View {
     @State private var guided = false
     @AppStorage("orbit.autoCues") private var autoCues = true
     @State private var seconds = 0
+    @State private var recoilOffset: CGSize = .zero
+    @State private var recoilRipples: [RecoilRipple] = []
+    @State private var noTouchCombo = 0
+    @State private var showNoTouchWhisper = false
+    @State private var lightBloomPulse = 0
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var type
@@ -24,6 +29,27 @@ struct LevelScreen: View {
     }
     private var tint: Color { Orbit.tint(puzzle) }
     private var showCompletion: Bool { engine.isSolved || previewSolvedPhase != nil }
+    private var isSensorOnlyPuzzle: Bool {
+        if puzzle is BlackboxPuzzle { return true }
+        if puzzle is OutsidePuzzle { return false }
+        if let nova = puzzle as? NovaPuzzle, nova.handsOn { return false }
+        return !puzzle.requiredCapabilities.isEmpty
+    }
+    private var currentLitMask: UInt64 {
+        if puzzle is BlackboxPuzzle {
+            return UInt64(max(0, engine.sessionState.counter))
+        }
+        let doneCount = engine.isSolved ? puzzle.stageCount : min(puzzle.stageCount, max(0, engine.sessionState.stage))
+        return doneCount > 0 ? ((UInt64(1) << UInt64(doneCount)) - 1) : 0
+    }
+    private var whisperText: String {
+        if let bb = puzzle as? BlackboxPuzzle { return bb.whisperHint }
+        return OrbitHintNudge.firstSentence(from: solution) ?? "Trust the phone's sensors—not the glass."
+    }
+    private var nudgeText: String {
+        if let bb = puzzle as? BlackboxPuzzle { return bb.nudgeHint }
+        return OrbitHintNudge.firstSentence(from: solution) ?? solution
+    }
 
     var body: some View {
         ZStack {
@@ -38,6 +64,8 @@ struct LevelScreen: View {
                     reduced: reduced
                 )
                 .ignoresSafeArea()
+
+                EdgeBloomOverlay(tint: tint, pulseID: lightBloomPulse, reduced: reduced)
             }
 
             VStack(spacing: 0) {
@@ -77,21 +105,23 @@ struct LevelScreen: View {
                             isInterrupted: engine.waitingForPeer,
                             partnerActive: engine.remoteTelemetry.userAccelerationMagnitude > 0.15
                         )
+                    } else if !engine.usesCoverGuide && !showCompletion && puzzle.id != FirstLight.id {
+                        Text(puzzle.levelTitle.uppercased())
+                            .font(.caption2.weight(.semibold))
+                            .tracking(2.2)
+                            .foregroundStyle(engine.closeness > 0.12 ? tint.opacity(0.90) : OrbitPalette.starlight.opacity(0.56))
+                            .lineLimit(1)
+                            .accessibilityHidden(true)
                     }
 
                     Spacer()
 
                     Button {
                         if puzzle.id == "lost-property" { engine.outside.seen = true }
-                        if guided || puzzle.id == "lost-property" {
-                            revealSolution = false
-                            withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.86)) {
-                                showHint = true
-                            }
-                        } else {
-                            withAnimation(reduced ? nil : .spring(response: 0.28, dampingFraction: 0.84)) {
-                                guided = true
-                            }
+                        guided = true
+                        revealSolution = false
+                        withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.86)) {
+                            showHint = true
                         }
                     } label: {
                         Image(systemName: guided ? "questionmark.circle.fill" : (tier == 3 && !engine.isSolved ? "sparkle" : "questionmark.circle"))
@@ -115,7 +145,9 @@ struct LevelScreen: View {
                 // Purpose-built puzzle artwork (full visual prominence)
                 ZStack {
                     Group {
-                        if let outside = puzzle as? OutsidePuzzle {
+                        if let bb = puzzle as? BlackboxPuzzle {
+                            BlackboxCanvas(engine: engine, puzzle: bb, tint: tint)
+                        } else if let outside = puzzle as? OutsidePuzzle {
                             if outside.mode == .solo {
                                 OutsideCanvas(engine:engine,puzzle:outside,tint:tint)
                             } else {
@@ -141,6 +173,53 @@ struct LevelScreen: View {
                     }
                     .saturation(1 + 0.4 * engine.progress)
                     .scaleEffect(reduced ? 1 : 1 + 0.032 * engine.progress)
+                    .offset(recoilOffset)
+                    .overlay {
+                        if isSensorOnlyPuzzle && !showCompletion {
+                            GeometryReader { geo in
+                                ZStack {
+                                    Color.clear
+                                        .contentShape(Rectangle())
+                                        .gesture(
+                                            SpatialTapGesture()
+                                                .onEnded { value in
+                                                    triggerNoTouchRecoil(at: value.location, in: geo.size)
+                                                }
+                                        )
+                                    ForEach(recoilRipples) { ripple in
+                                        TapRecoilRippleView(ripple: ripple, tint: noTouchCombo >= 3 ? OrbitPalette.solarAmber : tint)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .overlay(alignment: .top) {
+                        if !showCompletion && puzzle.stageCount > 1 && (puzzle is BlackboxPuzzle || engine.sessionState.stage > 0) {
+                            MultiLightHUD(
+                                totalLights: puzzle.stageCount,
+                                litMask: currentLitMask,
+                                activeProgress: max(engine.sessionState.phase, engine.progress),
+                                tint: tint,
+                                reduced: reduced
+                            )
+                            .padding(.top, 10)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        if showNoTouchWhisper && !showCompletion {
+                            Text("Hands off — move the phone, not the glass")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(OrbitPalette.solarAmber.opacity(0.88))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.black.opacity(0.65), in: Capsule())
+                                .overlay(Capsule().stroke(OrbitPalette.solarAmber.opacity(0.32), lineWidth: 0.75))
+                                .padding(.bottom, 12)
+                                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .accessibilityElement(children: .contain)
                     .accessibilityValue(engine.waitingForPeer ? "Waiting for partner" : engine.progress.formatted(.percent))
 
@@ -183,7 +262,22 @@ struct LevelScreen: View {
                     }
 
                     if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil &&
-                        (guided || puzzle.id != FirstLight.id) && (tier > 0 || (autoCues && seconds >= 8)) {
+                        puzzle.id != FirstLight.id && engine.closeness < 0.45 && seconds < 7 {
+                        Text(whisperText)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.76))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 7)
+                            .background(Color.black.opacity(0.55), in: Capsule())
+                            .overlay(Capsule().stroke(tint.opacity(0.24), lineWidth: 0.75))
+                            .padding(.horizontal, 24)
+                            .transition(.opacity)
+                            .allowsHitTesting(false)
+                    }
+
+                    if !showCompletion && !engine.needsMicrophone && engine.sensorNotice == nil &&
+                        (guided || puzzle.id != FirstLight.id) && (tier > 0 || (autoCues && seconds >= 4)) {
                         DiscoveryStrip(cues: engine.cues(for: puzzle), tint: tint, tier: tier, reduced: reduced)
                     }
 
@@ -247,14 +341,29 @@ struct LevelScreen: View {
         }
         .onChange(of: scheme, initial: true) { _, _ in sampleAppearance() }
         .onChange(of: type) { _, _ in sampleAppearance() }
+        .onChange(of: engine.outside.wrong) { wasWrong, isWrong in
+            if isWrong && !wasWrong && !showCompletion {
+                engine.triggerLockedFeedback()
+            }
+        }
+        .onChange(of: engine.sessionState.stage) { oldStage, newStage in
+            if newStage > oldStage && !showCompletion && puzzle.stageCount > 1 {
+                lightBloomPulse += 1
+                engine.playLightLock(index: max(0, newStage - 1))
+            }
+        }
         .overlay {
             if showHint {
                 ClueOverlayView(
+                    puzzleID: puzzle.id,
                     title: puzzle.levelTitle,
                     glyph: puzzle.id == "lost-property" ? DiscoveryScenes.symbols[engine.outside.shape] : Orbit.icon(puzzle),
                     tint: puzzle.id == "lost-property" ? OrbitPalette.solarAmber : tint,
                     cues: engine.cues(for: puzzle),
+                    whisper: whisperText,
+                    nudge: nudgeText,
                     solution: solution,
+                    engine: engine,
                     revealed: $revealSolution,
                     reduced: reduced
                 ) {
@@ -289,6 +398,43 @@ struct LevelScreen: View {
     private func leave() {
         guard !showHint, engine.activePuzzleID == puzzle.id else { return }
         engine.exitPuzzle()
+    }
+
+    private func triggerNoTouchRecoil(at point: CGPoint, in size: CGSize) {
+        noTouchCombo = min(4, noTouchCombo + 1)
+        engine.playTapRecoil()
+        let ripple = RecoilRipple(origin: point, createdAt: Date().timeIntervalSinceReferenceDate)
+        recoilRipples.append(ripple)
+        if recoilRipples.count > 4 { recoilRipples.removeFirst() }
+
+        if !reduced {
+            let kick = OrbitPhysics.recoilKick(tap: point, canvasSize: size, combo: noTouchCombo)
+            withAnimation(.spring(duration: 0.14, bounce: 0.35)) {
+                recoilOffset = kick
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(110))
+                withAnimation(.spring(duration: 0.34, bounce: 0.44)) {
+                    recoilOffset = .zero
+                }
+            }
+        }
+        if noTouchCombo >= 3 {
+            withAnimation(reduced ? nil : .easeOut(duration: 0.2)) {
+                showNoTouchWhisper = true
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(2200))
+                withAnimation(reduced ? nil : .easeOut(duration: 0.3)) {
+                    showNoTouchWhisper = false
+                }
+            }
+        }
+        let rippleID = ripple.id
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            recoilRipples.removeAll { $0.id == rippleID }
+        }
     }
 
     private func sampleAppearance() {
@@ -366,16 +512,28 @@ private struct ResonanceRim: View {
     }
 }
 
-/// Graduated, non-spoiling OLED clue card replacing the system alert.
+/// Blackbox-inspired 3-tier OLED clue sheet with earned Sparkle credits & hold-to-reveal friction.
 private struct ClueOverlayView: View {
+    let puzzleID: String
     let title: String
     let glyph: String
     let tint: Color
     let cues: [DiscoveryCue]
+    let whisper: String
+    let nudge: String
     let solution: String
+    let engine: PuzzleEngine
     @Binding var revealed: Bool
     let reduced: Bool
     let onDismiss: () -> Void
+
+    private func text(for tier: HintTier) -> String {
+        switch tier {
+        case .whisper:  return whisper
+        case .nudge:    return nudge
+        case .solution: return solution
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -383,10 +541,10 @@ private struct ClueOverlayView: View {
                 .ignoresSafeArea()
                 .onTapGesture { onDismiss() }
 
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 HStack(spacing: 10) {
                     Image(systemName: glyph)
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(tint)
                         .frame(width: 34, height: 34)
                         .background(tint.opacity(0.14), in: Circle())
@@ -394,6 +552,21 @@ private struct ClueOverlayView: View {
                         .font(.headline)
                         .foregroundStyle(OrbitPalette.starlight)
                     Spacer()
+                    // Earned Hint Sparkles Pill
+                    HStack(spacing: 4) {
+                        Image(systemName: "sparkle")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(OrbitPalette.solarAmber)
+                        Text("\(engine.hintLedger.sparkles)")
+                            .font(.caption.monospacedDigit().weight(.bold))
+                            .foregroundStyle(OrbitPalette.starlight)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.white.opacity(0.08), in: Capsule())
+                    .overlay(Capsule().stroke(OrbitPalette.solarAmber.opacity(0.35), lineWidth: 0.75))
+                    .accessibilityLabel("\(engine.hintLedger.sparkles) hint sparkles")
+
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
                             .font(.system(size: 13, weight: .semibold))
@@ -406,52 +579,198 @@ private struct ClueOverlayView: View {
 
                 if !cues.isEmpty {
                     DiscoveryStrip(cues: cues, tint: tint, tier: 2, reduced: reduced)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 5)
                         .frame(maxWidth: .infinity)
                         .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
 
-                if revealed {
-                    Text(solution)
-                        .font(.subheadline)
-                        .foregroundStyle(OrbitPalette.starlight.opacity(0.92))
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(14)
-                        .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(tint.opacity(0.28), lineWidth: 0.8))
-                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                } else {
-                    Button {
-                        withAnimation(reduced ? nil : .spring(response: 0.30, dampingFraction: 0.85)) {
-                            revealed = true
+                VStack(spacing: 9) {
+                    ForEach(HintTier.allCases, id: \.rawValue) { tier in
+                        HintTierCard(
+                            tier: tier,
+                            text: text(for: tier),
+                            decision: engine.hintLedger.canUnlock(tier, for: puzzleID),
+                            tint: tierTint(tier),
+                            reduced: reduced
+                        ) {
+                            let result = engine.unlockHint(tier, for: puzzleID)
+                            if tier == .solution, result != .lockedByPrerequisite(.nudge) {
+                                revealed = true
+                            }
                         }
-                    } label: {
-                        Label("Reveal Solution", systemImage: "eye")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(OrbitPalette.oledBlack)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(tint, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                }
+
+                HStack {
+                    Text("+1 ✦ per star  ·  +2 ✦ per crown")
+                        .font(.caption2)
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.45))
+                    Spacer()
+                    Button(action: onDismiss) {
+                        Text("Back to Puzzle")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.82))
                     }
                     .buttonStyle(.plain)
                 }
-
-                Button(action: onDismiss) {
-                    Text("Back to Puzzle")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(OrbitPalette.starlight.opacity(0.75))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 36)
-                }
-                .buttonStyle(.plain)
+                .padding(.top, 2)
             }
             .padding(20)
-            .background(OrbitPalette.obsidian.opacity(0.97), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(tint.opacity(0.32), lineWidth: 1))
+            .background(OrbitPalette.obsidian.opacity(0.97), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(tint.opacity(0.32), lineWidth: 1))
             .shadow(color: tint.opacity(0.18), radius: 24)
-            .padding(.horizontal, 26)
+            .padding(.horizontal, 22)
         }
+    }
+
+    private func tierTint(_ tier: HintTier) -> Color {
+        switch tier {
+        case .whisper:  return Color(red: 0.68, green: 0.72, blue: 1.00)
+        case .nudge:    return OrbitPalette.solarAmber
+        case .solution: return tint
+        }
+    }
+}
+
+private struct HintTierCard: View {
+    let tier: HintTier
+    let text: String
+    let decision: HintUnlockResult
+    let tint: Color
+    let reduced: Bool
+    let onUnlock: () -> Void
+
+    @State private var holding = false
+    @State private var holdProgress: CGFloat = 0
+    @State private var holdTask: Task<Void, Never>?
+
+    private var isUnlocked: Bool { decision == .alreadyUnlocked }
+    private var isPrereqLocked: Bool {
+        if case .lockedByPrerequisite = decision { return true }
+        return false
+    }
+    private var isFreeFallback: Bool { decision == .freeFallbackHold }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(isUnlocked ? tint.opacity(0.10) : Color.white.opacity(0.045))
+
+            if !isUnlocked && !isPrereqLocked && holdProgress > 0 {
+                GeometryReader { proxy in
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(tint.opacity(0.22))
+                        .frame(width: proxy.size.width * holdProgress)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(isUnlocked ? tint.opacity(0.36) : Color.white.opacity(holding ? 0.30 : 0.10), lineWidth: 0.9)
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(tier.title)
+                        .font(.caption2.weight(.bold))
+                        .tracking(1.1)
+                        .foregroundStyle(isUnlocked ? tint : OrbitPalette.starlight.opacity(0.55))
+                    Spacer()
+                    if isUnlocked {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(tint)
+                    } else if isPrereqLocked {
+                        Image(systemName: "lock.fill")
+                            .font(.caption2)
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.30))
+                    } else if isFreeFallback {
+                        Text("FREE HOLD")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(OrbitPalette.starlight.opacity(0.60))
+                    } else {
+                        Text("✦ \(tier.sparkleCost)")
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                            .foregroundStyle(OrbitPalette.solarAmber)
+                    }
+                }
+
+                if isUnlocked {
+                    Text(text)
+                        .font(.subheadline)
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.94))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if isPrereqLocked {
+                    Text("Reveal the previous clue first.")
+                        .font(.caption)
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.34))
+                } else {
+                    Text(isFreeFallback ? "Hold slightly longer for a free peek" : tier.holdPrompt)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(OrbitPalette.starlight.opacity(holding ? 0.96 : 0.68))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .scaleEffect(holding && !reduced ? 0.98 : 1.0)
+        .animation(reduced ? nil : .spring(response: 0.25, dampingFraction: 0.72), value: holding)
+        .onLongPressGesture(
+            minimumDuration: 10,
+            maximumDistance: 36,
+            pressing: { pressing in
+                guard !isUnlocked && !isPrereqLocked else { return }
+                if pressing {
+                    startHold()
+                } else {
+                    cancelHold()
+                }
+            },
+            perform: {}
+        )
+        .accessibilityAction(named: Text("Reveal \(tier.title)")) {
+            if !isUnlocked && !isPrereqLocked { onUnlock() }
+        }
+    }
+
+    private func startHold() {
+        holding = true
+        holdProgress = 0
+        holdTask?.cancel()
+        let duration = tier.holdDuration(freeFallback: isFreeFallback)
+        holdTask = Task { @MainActor in
+            let steps = 20
+            let stepNs = UInt64((duration / Double(steps)) * 1_000_000_000)
+            for s in 1...steps {
+                if Task.isCancelled { return }
+                try? await Task.sleep(nanoseconds: stepNs)
+                if Task.isCancelled { return }
+                holdProgress = CGFloat(s) / CGFloat(steps)
+            }
+            holding = false
+            holdProgress = 0
+            onUnlock()
+        }
+    }
+
+    private func cancelHold() {
+        holding = false
+        holdTask?.cancel()
+        holdTask = nil
+        withAnimation(reduced ? nil : .easeOut(duration: 0.16)) {
+            holdProgress = 0
+        }
+    }
+}
+
+enum OrbitHintNudge {
+    /// Extracts a non-spoiling opening nudge when a clue contains multiple sentences.
+    static func firstSentence(from clue: String) -> String? {
+        let trimmed = clue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let dot = trimmed.firstIndex(of: ".") else { return nil }
+        let after = trimmed.index(after: dot)
+        guard after < trimmed.endIndex else { return nil }
+        let remainder = trimmed[after...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !remainder.isEmpty else { return nil }
+        return String(trimmed[...dot])
     }
 }

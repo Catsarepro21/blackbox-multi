@@ -5,32 +5,43 @@ enum Orbit {
     static let void = OrbitPalette.oledBlack
     static let hues = OrbitPalette.ordered
 
-    // Each group introduces one input before combining it with others.
+    // Curated Blackbox-style wonder curve: immediate tactile & motion wins first,
+    // then iOS controls, sound/power, and clever fourth-wall meta puzzles later.
     static let soloOrder = [
-        "kite", "keyhole", "paper-plane",
-        "dispatch", "looking-glass", "dormancy",
-        "sundial", "blackout", "solo-contrast",
-        "incline", "port", "keystone",
-        "negative", "spectrum", "afterimage",
-        "switch-phase", "switch-hush", "switch-horizon",
-        "pendulum", "coin-flip", "gravity-well",
+        "keyhole", "plumb-triad", "three-voices",
+        "solstice", "four-winds", "thermal-lift",
+        "hush-and-roar", "pendulum", "firefly",
+        "covert-ops", "kinetic-jolt", "hourglass",
+        "umbra", "counterclock", "solo-stillness",
+        "switch-phase", "coin-flip", "buried-light",
+        "kite", "seesaw-key", "heartbeat",
+        "pinhole", "split-eclipse", "sundial",
+        "paper-plane", "port", "gravity-well",
+        "incline", "keystone", "blackout",
+        "solo-contrast", "dormancy", "dispatch",
+        "looking-glass", "negative", "spectrum",
+        "afterimage", "switch-hush", "switch-horizon",
         "rudder", "return-path", "sunprint",
-        "eclipse", "solo-stillness", "heartbeat",
-        "hourglass", "firefly", "exposure",
-        "dimmer-sweep", "volume-ladder", "switch-twilight",
-        "fold", "lantern", "umbra",
-        "switch-reserve", "reserve", "power-cycle",
-        "shutter", "kinetic-jolt", "covert-ops",
-        "breath", "ventriloquist", "thunderhead",
-        "switch-scale", "whisper-shout", "echo-clap",
-        "ratchet", "seesaw-key", "silhouette",
-        "compass-rose", "horizon-spin", "metronome",
-        "solo-polarity", "north-star", "flux-sweep",
-        "umbilical", "snowglobe", "pinhole",
-        "anchor", "staircase", "morse-dash"
-    ] + OutsidePuzzle.discoveries.map(\.id)
+        "eclipse", "exposure", "dimmer-sweep",
+        "volume-ladder", "switch-twilight", "fold",
+        "lantern", "switch-reserve", "reserve",
+        "power-cycle", "shutter", "breath",
+        "ventriloquist", "thunderhead", "switch-scale",
+        "whisper-shout", "echo-clap", "ratchet",
+        "silhouette", "compass-rose", "horizon-spin",
+        "metronome", "solo-polarity", "north-star",
+        "flux-sweep", "umbilical", "snowglobe",
+        "anchor", "staircase", "morse-dash",
+        "breathing-room", "lost-property", "silk-road",
+        "level-spirit", "pendulum-arc", "freefall-catch",
+        "twilight-dial", "power-triad", "decibel-ladder",
+        "blink-code", "shadow-hold", "lodestone",
+        "shutter-trio", "hide-and-seek", "silent-eclipse",
+        "elevator-shaft", "heartbeat-tap", "north-pole"
+    ]
 
     static let duoOrder = [
+        "pass-the-light", "opposite-worlds", "ghost-flip",
         "twins", "bookends", "waltz",
         "right-angle", "mirror", "see-saw",
         "drawbridge", "scissors", "dock",
@@ -44,7 +55,9 @@ enum Orbit {
         "silent-march", "prism-lock", "equilibrium",
         "capacitor", "earthquake", "umbrellas",
         "relay", "elevator", "magnetic-bridge",
-        "tether", "accord", "orbit"
+        "tether", "accord", "orbit",
+        "mirror-tilt", "brightness-seesaw", "duet-whisper",
+        "power-relay", "back-to-back", "blind-volume"
     ]
 
     private static func sortedLevels(_ list: [any CoopPuzzle], _ order: [String]) -> [any CoopPuzzle] {
@@ -392,7 +405,7 @@ struct GridView: View {
                     .accessibilityHidden(true)
                 }
 
-                if engine.welcomeStar && !duo, let star = graph.nodes.first(where: { $0.id == "paper-plane" }) {
+                if engine.welcomeStar && !duo, let star = graph.nodes.first(where: { $0.id == "pendulum" }) {
                     FirstStarBeacon()
                         .position(worldToScreen(star.position,viewport:viewport,zoom:effectiveZoom))
                         .allowsHitTesting(false)
@@ -644,6 +657,29 @@ struct GridView: View {
             OrbitDraw.radialBloom(&context, center: sc, radius: r, color: accent, intensity: 0.075 * dimFactor)
         }
 
+        // 2b. Subtle periodic OLED shooting star across the open sky (alive map easter egg)
+        if !reduced {
+            let period = 11.0
+            let cycle = floor(time / period)
+            let localT = time.truncatingRemainder(dividingBy: period)
+            if localT < 0.95 {
+                let p = CGFloat(localT / 0.95)
+                let seed = Int(cycle) * 31 + 7
+                let startX = size.width * (0.15 + 0.70 * CGFloat(OrbitDraw.hash01(seed)))
+                let startY = size.height * (0.12 + 0.35 * CGFloat(OrbitDraw.hash01(seed + 3)))
+                let dx: CGFloat = (seed % 2 == 0 ? 1 : -1) * 140
+                let dy: CGFloat = 85
+                let head = CGPoint(x: startX + dx * p, y: startY + dy * p)
+                let tailP = max(0, p - 0.18)
+                let tail = CGPoint(x: startX + dx * tailP, y: startY + dy * tailP)
+                let fade = sin(Double(p) * Double.pi) * 0.42
+                var streak = Path()
+                streak.move(to: tail)
+                streak.addLine(to: head)
+                context.stroke(streak, with: .color(OrbitPalette.starlight.opacity(fade)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+            }
+        }
+
         // 3. Constellation Filaments & Animated Completed Connections (culled)
         for filament in graph.filaments {
             let a = graph.nodes[filament.fromIndex]
@@ -672,10 +708,10 @@ struct GridView: View {
                 OrbitDraw.luminousStroke(
                     &context,
                     path: line,
-                    color: filament.accent.opacity(0.72 * alphaScale),
-                    lineWidth: max(1.2, 1.5 * min(1.3, zoom)),
-                    glowWidth: 6.5,
-                    glowOpacity: 0.18 * alphaScale
+                    color: OrbitPalette.solarAmber.opacity(0.78 * alphaScale),
+                    lineWidth: max(1.3, 1.65 * min(1.3, zoom)),
+                    glowWidth: 8.0,
+                    glowOpacity: 0.24 * alphaScale
                 )
                 // Traveling light pulse along completed constellation filament
                 if !reduced {

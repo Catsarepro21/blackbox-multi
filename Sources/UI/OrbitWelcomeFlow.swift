@@ -31,9 +31,9 @@ struct OrbitWelcomeFlow: View {
     static func dodgeMessage(forTapCount count: Int) -> String {
         switch count {
         case ...0: return ""
-        case 1: return "Try tilting."
-        case 2: return "Tilt or drag sideways."
-        default: return "Slide the star into a ring."
+        case 1: return "Nope — tilt your phone."
+        case 2: return "Hands off the glass! Tip it sideways."
+        default: return "Gravity does the work — tilt or slide into a ring."
         }
     }
 
@@ -250,7 +250,7 @@ struct OrbitWelcomeFlow: View {
         tapCount += 1
         recoilSign = tapCount.isMultiple(of: 2) ? -1.0 : 1.0
         recoilAt = Date.timeIntervalSinceReferenceDate
-        engine.markAlignment()
+        engine.playTapRecoil()
     }
 
     private func advanceFromTilt(sign: Double) {
@@ -287,46 +287,73 @@ struct OrbitWelcomeFlow: View {
 
     @ViewBuilder
     private func whisperCaption(elapsed: Double) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             switch beat {
             case .dodgeAndTilt:
-                if tapCount > 0 {
-                    Text(Self.dodgeMessage(forTapCount: tapCount))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(tapCount >= 2 ? OrbitPalette.solarAmber : OrbitPalette.starlight.opacity(0.85))
-                        .transition(.opacity)
-                } else if elapsed > 3.2 {
-                    Text("Tilt or slide.")
-                        .font(.subheadline.weight(.regular))
-                        .foregroundStyle(OrbitPalette.dimStarlight)
-                        .transition(.opacity)
-                } else {
-                    Text("ORBIT")
+                HStack(spacing: 6) {
+                    Image(systemName: "iphone.gen3.radiowaves.left.and.right")
                         .font(.caption.weight(.semibold))
-                        .tracking(5)
-                        .foregroundStyle(OrbitPalette.starlight.opacity(0.32))
+                        .foregroundStyle(tapCount >= 2 ? OrbitPalette.solarAmber : OrbitPalette.celestialCyan)
+                    Text("ORBIT")
+                        .font(.caption2.weight(.bold))
+                        .tracking(3.5)
+                        .foregroundStyle(OrbitPalette.starlight.opacity(0.55))
                 }
 
+                if tapCount > 0 {
+                    Text(Self.dodgeMessage(forTapCount: tapCount))
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(tapCount >= 2 ? OrbitPalette.solarAmber : OrbitPalette.starlight)
+                        .transition(.opacity)
+                } else {
+                    Text("Don't tap. Move your phone.")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(OrbitPalette.starlight)
+                        .transition(.opacity)
+                }
+
+                Text("Tilt sideways (or slide) to roll the star into either glowing ring.")
+                    .font(.footnote)
+                    .foregroundStyle(OrbitPalette.starlight.opacity(0.68))
+
             case .reverseTilt:
-                Text("Now the other way.")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(OrbitPalette.solarAmber.opacity(0.92))
+                Text("Light locked! Now tip the other way.")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(OrbitPalette.solarAmber)
                     .transition(.opacity)
 
+                Text("Many puzzles hide multiple lights — listen for the rising chime as each locks in.")
+                    .font(.footnote)
+                    .foregroundStyle(OrbitPalette.starlight.opacity(0.68))
+
             case .pinchToSky:
-                Text("Pinch to step back.")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(OrbitPalette.starlight.opacity(0.9))
-                if elapsed >= 3.2 {
-                    Text("or tap to enter")
-                        .font(.caption)
-                        .foregroundStyle(OrbitPalette.dimStarlight.opacity(0.72))
-                        .transition(.opacity)
+                Text("Welcome to Orbit.")
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(OrbitPalette.auroraMint)
+
+                Text("Tilt, volume, brightness, mic, and two-phone co-op. Pinch inward to enter the sky — tap ? anytime for hints.")
+                    .font(.footnote)
+                    .foregroundStyle(OrbitPalette.starlight.opacity(0.74))
+
+                if elapsed >= 1.1 {
+                    Button {
+                        completeIntoSky()
+                    } label: {
+                        Label("Enter the Sky", systemImage: "sparkles")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(OrbitPalette.oledBlack)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .background(OrbitPalette.auroraMint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 4)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
                 }
             }
         }
         .multilineTextAlignment(.center)
-        .frame(minHeight: 44)
+        .frame(minHeight: 88)
         .animation(reduced ? nil : .easeInOut(duration: 0.25), value: beat)
         .animation(reduced ? nil : .easeInOut(duration: 0.2), value: tapCount)
     }
